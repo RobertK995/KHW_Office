@@ -13,7 +13,7 @@ window.KHW = window.KHW || {};
   // Symbol je Kategorie (Material Symbols); unbekannte Kategorien bekommen ein Standardsymbol
   const ICONS = {
     'Überfall': 'bolt', 'Ablenkung': 'notifications_active', 'Angriff': 'sports_mma', 'Brawl': 'sports_kabaddi', 'Fallout': 'warning',
-    'Promo': 'mic', 'Respecktlosigkeit': 'thumb_down', 'Reversal': 'swap_horiz', 'Showdown': 'visibility', 'Sportsgeist': 'handshake',
+    'Promo': 'mic', 'Respektlosigkeit': 'thumb_down', 'Reversal': 'swap_horiz', 'Showdown': 'visibility', 'Sportsgeist': 'handshake',
     'Teamwork': 'groups', 'Unfaire Attacke': 'report', 'Verrat': 'heart_broken', 'Cash-In': 'work',
   };
 
@@ -21,8 +21,11 @@ window.KHW = window.KHW || {};
   const CHAMP = /\s*\(Champion\)\s*$/i;
   const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');   // „Überfall“ findet man auch mit „uberfall“
   const ITEMS = (K.RIVALS || []).map((r, i) => {
-    const it = { i, cat: String(r[0]).replace(CHAMP, '').trim(), champ: CHAMP.test(r[0]), name: r[1] || '', who: r[2] || '', text: r[3] || '', note: r[4] || '', tag: !!r[5], single: !!r[6], extra: String(r[7] || '').trim() };
-    it.hay = norm([it.cat, it.champ ? 'champion' : '', it.name, it.who, it.text, it.note, it.extra, it.tag ? 'tag' : '', it.single ? 'single' : ''].join(' '));
+    const sourceCat = String(r[0]).replace(CHAMP, '').trim();
+    // Schreibweise für die Anzeige korrigieren, ohne die importierten Daten zu verändern.
+    const cat = sourceCat === 'Respecktlosigkeit' ? 'Respektlosigkeit' : sourceCat;
+    const it = { i, cat, champ: CHAMP.test(r[0]), name: r[1] || '', who: r[2] || '', text: r[3] || '', note: r[4] || '', tag: !!r[5], single: !!r[6], extra: String(r[7] || '').trim() };
+    it.hay = norm([it.cat, sourceCat === it.cat ? '' : sourceCat, it.champ ? 'champion' : '', it.name, it.who, it.text, it.note, it.extra, it.tag ? 'tag' : '', it.single ? 'single' : ''].join(' '));
     return it;
   });
   const CATS = [...new Set(ITEMS.map(x => x.cat))];                                                        // Reihenfolge wie in der Tabelle
