@@ -27,8 +27,9 @@
   const badge = id => { const n = K.navBadge ? K.navBadge(id) : 0; return n ? `<span class="nav-badge">${n > 99 ? '99+' : n}</span>` : ''; };
   function renderNav() {
     // Seiten mit adminOnly erscheinen nur im Admin-Modus; leere Gruppen fallen weg. Gruppen ohne Überschrift, nur dünne Trennlinien.
+    const map = '<button class="nav-placeholder" type="button" disabled><span class="ms" aria-hidden="true">map</span>Map<small aria-hidden="true">Bald</small></button>';
     $('#nav-links').innerHTML = K.NAV.map(([group, ids]) => [group, ids.filter(allowed)]).filter(g => g[1].length).map(([group, ids]) => `<div class="nav-group ${group === 'Admin' ? 'admin-group' : ''}">${ids.map(id =>
-      `<a href="#${id}" class="${id === state.view ? 'active' : ''}"><span class="ms">${K.views[id].icon}</span>${K.views[id].title}${badge(id)}</a>`).join('')}</div>`).join('');
+      `<a href="#${id}" class="${id === state.view ? 'active' : ''}"><span class="ms">${K.views[id].icon}</span>${K.views[id].title}${badge(id)}</a>${id === HOME ? map : ''}`).join('')}</div>`).join('');
   }
 
   /* ───────────── Layout-Varianten pro Seite ───────────── */
