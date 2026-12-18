@@ -57,7 +57,6 @@ small { color: var(--muted); font-size: 12px; }
 .nav-group { padding: 8px 0; } .nav-group + .nav-group { border-top: 1px solid var(--line); }   /* Gruppen ohne Überschrift, getrennt durch dünne Linien */
 .nav-group a, .nav-group .nav-placeholder { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; border-radius: 12px; color: var(--muted); font-weight: 500; }
 .nav-group .nav-placeholder { width: 100%; border: 0; background: none; font-family: inherit; font-size: inherit; cursor: default; opacity: .7; }
-.nav-group .nav-placeholder small { margin-left: auto; }
 .nav-group a:hover { background: var(--surface-2); color: var(--text); }
 .nav-group a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .nav-foot { margin-top: auto; padding: 14px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 2px; }
