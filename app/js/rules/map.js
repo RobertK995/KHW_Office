@@ -25,14 +25,27 @@
     }
     return fallback;
   };
-  function attempt(group, id, name, model) {
+  // Ein reproduzierbarer Zufallspreis je Kontakt. Beide Spieler sehen denselben
+  // Betrag; Aufrufen, Neuladen und der Bestätigungsdialog würfeln nicht neu.
+  function quote(group, id, c = config()) {
+    let seed = 2166136261;
+    for (const char of 'map-contact-v1:' + group.id + ':' + id) {
+      seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
+    }
+    seed = Math.imul(seed ^ (seed >>> 16), 0x85ebca6b);
+    seed = Math.imul(seed ^ (seed >>> 13), 0xc2b2ae35);
+    const unit = ((seed ^ (seed >>> 16)) >>> 0) / 4294967296;
+    return { cost: c.minCost + Math.floor(unit * (c.maxCost - c.minCost + 1)), skill: c.skillCost };
+  }
+  function attempt(group, id, name, model, expected) {
     const state = K.store.state, c = config(), done = forGroup(state, group.id);
     if (unlocked(state, group) || done.some(a => a.contact === id) || !group.contacts.some(x => x[0] === id)) return { error: 'Dieser Kontakt ist nicht mehr verfügbar.' };
-    if (model.skillPoints < c.skillCost) return { error: 'Nicht genug Skillpunkte.' };
-    if (model.finance.balance < c.maxCost) return { error: 'Für diesen Versuch muss der Höchstbetrag verfügbar sein.' };
-    const cost = c.minCost + K.rand(c.maxCost - c.minCost + 1);
+    const { cost, skill } = quote(group, id, c);
+    if (!expected || expected.cost !== cost || expected.skill !== skill) return { error: 'Der Preis hat sich geändert. Bitte versuche es erneut.' };
+    if (model.skillPoints < skill) return { error: 'Nicht genug Skillpunkte.' };
+    if (Math.round(model.finance.balance * 100) / 100 < cost) return { error: 'Nicht genug Geld für diesen Kontakt.' };
     const result = outcome(c, done.length === group.contacts.length - 1, K.rand(100));
-    const rec = { contact: id, contactName: name, cost, skill: c.skillCost, outcome: result, show: model.currentShow };
+    const rec = { contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
     if (result !== 'failure') {
       const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model);
       const idea = drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';
@@ -54,5 +67,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, unlocked, outcome, notices, findNotice, contactName, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, unlocked, outcome, notices, findNotice, contactName, quote, attempt, deleteNotice };
 })(window.KHW);

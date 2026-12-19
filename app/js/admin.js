@@ -122,15 +122,22 @@ window.KHW = window.KHW || {};
       fields: [
         { id: 'balance', label: 'Kontostand (€)', type: 'number', step: '0.01', value: round(f.balance) },
         { id: 'stars', label: 'Sternekonto', type: 'number', step: '0.5', value: round(m.staff.stars) },
+        { id: 'skillPoints', label: 'Skillpunkte', type: 'number', step: 'any', value: round(m.skillPoints), hint: 'Neuen Gesamtstand eintragen. Bereits genutzte Kontakte bleiben unverändert.' },
         { id: 'followers', label: 'Follower', type: 'number', step: '1', value: Math.round(f.followers || 0) },
       ],
     }).then(v => {
-      if (!v) return;
+      if (!v || !on) return;
       const num = x => Number(String(x).replace(',', '.'));
       const dBal = round(num(v.balance) - f.balance), dStars = num(v.stars) - (m.staff.stars || 0), dFol = Math.round(num(v.followers) - (f.followers || 0));
+      const points = num(v.skillPoints);
+      if (v.skillPoints === '' || !Number.isFinite(points) || points < 0 || !Number.isSafeInteger(Math.round(points * 100))) {
+        K.toast('Bitte eine gültige, nicht negative Anzahl an Skillpunkten eingeben.'); return;
+      }
+      const dSkill = round(round(points) - round(m.skillPoints));
       K.store.update(st => {
         if (dBal) st.bookings.push({ text: 'Korrektur (Admin)', amount: dBal, manual: true });
         if (dStars) st.game.stars = (st.game.stars || 0) + dStars;
+        if (dSkill) st.game.skillPoints = round((st.game.skillPoints || 0) + dSkill);
         if (dFol) st.game.followers = (st.game.followers || 0) + dFol;
       });
       K.rebuild();

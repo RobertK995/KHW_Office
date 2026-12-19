@@ -284,18 +284,45 @@ window.KHW = window.KHW || {};
     const c = K.mapRules.config(), S = 'map', opts = { step: 1, min: 0 };
     const money = `${num(S, ['minCost'], c.minCost, Object.assign({}, opts, { max: c.maxCost }))}<span class="unit">€ bis</span>${num(S, ['maxCost'], c.maxCost, { step: 1, min: c.minCost })}<span class="unit">€</span>`;
     const chance = (key, max) => `${num(S, [key], c[key], Object.assign({}, opts, { max }))}<span class="unit">%</span>`;
-    const descriptions = K.mapDescriptionGroups().map(g => `<section class="card rw-card">
-      <header class="card-h"><h3>${icon('edit_note')}${esc(g.name)}: Kartentexte</h3></header>
-      <div class="card-b rw-rows">${g.entries.map(e => row(`${e.kind}: ${e.name}`,
-        `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': ' + e.name)}" ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`)).join('')}</div>
-    </section>`).join('');
+    const editor = K.mapEditor, countries = editor.countries();
+    const country = countries.find(x => x.id === K.state.rwMapCountry) || countries[0];
+    const groups = editor.groups(country.id);
+    const group = groups.find(x => x.id === K.state.rwMapGroup) || groups[0];
+    const nameField = e => `<input class="field rw-in wide" aria-label="${esc(e.kind + ': Name – ' + e.name)}" maxlength="80"
+      ${attrs(S, ['names', e.id], 'text')} value="${esc(e.nameValue)}" placeholder="${esc(e.nameDefault)}">`;
+    const logoField = e => `<input class="field rw-in wide" aria-label="${esc(e.kind + ': Logo – ' + e.name)}" maxlength="2048"
+      ${attrs(S, ['logos', e.id], 'logo')} value="${esc(e.logoValue)}" placeholder="${esc(e.logoDefault || 'https://…')}">`;
+    const descriptionField = e => `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': Beschreibung – ' + e.name)}"
+      ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`;
+    const metadata = e => [
+      row('Name', nameField(e), 'Leer = Standardname'),
+      row('Logo', logoField(e), 'HTTPS-Bildadresse. Leer = Standardlogo oder Platzhalter.'),
+      row('Beschreibung', descriptionField(e)),
+    ].join('');
+    const area = !group ? '' : `<section class="card rw-card">
+      <header class="card-h"><h3>${icon('flag')}${esc(group.name)}: Gebiet</h3></header>
+      <div class="card-b rw-rows">
+        ${metadata(group)}
+        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${descriptionField(e)}</div>`,
+          e.kind === 'Kontakt' ? 'Leerer Name übernimmt den Namen aus dem IDB.' : '')).join('')}
+      </div>
+    </section>`;
+    const mapEditor = `<section class="card rw-card">
+      <header class="card-h"><h3>${icon('edit_note')}Länder und Gebiete</h3></header>
+      <div class="card-b rw-map-nav">
+        ${editor.countryNav(country.id, true)}
+        ${country.locked ? '<p class="hint">Vorbereitung: Dieses Land bleibt auf der Karte gesperrt und anonym.</p>' : ''}
+        ${group ? editor.groupNav(group.id, true, country.id) : ''}
+      </div>
+      <div class="card-b rw-rows"><h4>${esc(country.name)}: Land</h4>${metadata(country)}</div>
+    </section>${area}`;
     return `<section class="card rw-card">${head(S, 'Map', 'map')}<div class="card-b rw-rows">
       ${row('Skillpunkte je Kontakt', num(S, ['skillCost'], c.skillCost, opts))}
-      ${row('Zufällige Kosten je Kontakt', money)}
+      ${row('Preisspanne je Kontakt', money, 'Der genaue Preis steht vor dem Kontakt fest. Beide Spieler sehen denselben Betrag.')}
       ${row('Erfolg per Mail', chance('success', 100 - c.surprise))}
       ${row('Überraschungsmail', chance('surprise', 100 - c.success))}
       ${row('Direkte Absage', `<b>${100 - c.success - c.surprise} %</b>`, 'Rest bis 100 %. Der letzte unversuchte Kontakt ist garantiert erfolgreich, wenn das Gebiet noch gesperrt ist.')}
-    </div></section>${descriptions}`;
+    </div></section>${mapEditor}`;
   }
 
   const RENDER = { contract, halls, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
@@ -326,6 +353,7 @@ window.KHW = window.KHW || {};
   }
   function parse(el) {
     const k = el.dataset.kind, raw = el.type === 'checkbox' ? el.checked : el.value.trim();
+    if (k === 'logo') return { ok: !raw || !!K.mapEditor.safeLogo(raw), v: raw };
     if (k === 'dyn') return { ok: true, v: raw };
     if (k === 'bool') return { ok: true, v: !!raw };
     if (k === 'boolinv') return { ok: true, v: !raw };
@@ -340,6 +368,8 @@ window.KHW = window.KHW || {};
     const el = e.target;
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
+    if (sec === 'map' && !K.admin?.on) return;
+    if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
     if (!p.ok || (sec === 'map' && el.dataset.kind === 'num' && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
       // Preisart wechseln: fest ↔ abhängig vom Merch (Faktor bleibt erhalten, Standard 12)
@@ -351,6 +381,17 @@ window.KHW = window.KHW || {};
 
   document.addEventListener('click', e => {
     const t = e.target;
+    const country = t.closest('[data-rw-map-country]'), groupButton = t.closest('[data-rw-map-group]');
+    if (country || groupButton) {
+      if (!K.admin?.on || K.state.view !== 'rules' || K.state.rwTab !== 'map') return;
+      const key = country ? 'rwMapCountry' : 'rwMapGroup';
+      const attr = country ? 'data-rw-map-country' : 'data-rw-map-group';
+      const id = (country || groupButton).getAttribute(attr);
+      K.state[key] = id;
+      K.render();
+      document.querySelector(`[${attr}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const reset = t.closest('[data-rwreset]');
     if (reset) {
       const sec = reset.dataset.rwreset, label = (SECTIONS.find(s => s[0] === sec) || [, sec])[1];
