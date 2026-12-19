@@ -290,7 +290,7 @@ window.KHW = window.KHW || {};
     const group = groups.find(x => x.id === K.state.rwMapGroup) || groups[0];
     const nameField = e => `<input class="field rw-in wide" aria-label="${esc(e.kind + ': Name – ' + e.name)}" maxlength="80"
       ${attrs(S, ['names', e.id], 'text')} value="${esc(e.nameValue)}" placeholder="${esc(e.nameDefault)}">`;
-    const logoField = e => `<input class="field rw-in wide" aria-label="${esc(e.kind + ': Logo – ' + e.name)}" maxlength="2048"
+    const logoField = e => `<input class="field rw-in wide" aria-label="${esc(e.kind + (e.kind === 'Kontakt' ? ': Profilbild – ' : ': Logo – ') + e.name)}" maxlength="2048"
       ${attrs(S, ['logos', e.id], 'logo')} value="${esc(e.logoValue)}" placeholder="${esc(e.logoDefault || 'https://…')}">`;
     const descriptionField = e => `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': Beschreibung – ' + e.name)}"
       ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`;
@@ -303,15 +303,15 @@ window.KHW = window.KHW || {};
       <header class="card-h"><h3>${icon('flag')}${esc(group.name)}: Gebiet</h3></header>
       <div class="card-b rw-rows">
         ${metadata(group)}
-        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${descriptionField(e)}</div>`,
-          e.kind === 'Kontakt' ? 'Leerer Name übernimmt den Namen aus dem IDB.' : '')).join('')}
+        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}</div>`,
+          e.kind === 'Kontakt' ? 'Name und Profilbild sind optional. Ohne eigenen Namen greift der IDB-Name oder Platzhalter.' : '')).join('')}
       </div>
     </section>`;
     const mapEditor = `<section class="card rw-card">
       <header class="card-h"><h3>${icon('edit_note')}Länder und Gebiete</h3></header>
       <div class="card-b rw-map-nav">
         ${editor.countryNav(country.id, true)}
-        ${country.locked ? '<p class="hint">Vorbereitung: Dieses Land bleibt auf der Karte gesperrt und anonym.</p>' : ''}
+        ${country.locked ? '<p class="hint">Dieses Land öffnet sich erst, wenn alle Gebiete des vorherigen Landes freigeschaltet sind. Hier kannst du es schon vorbereiten.</p>' : ''}
         ${group ? editor.groupNav(group.id, true, country.id) : ''}
       </div>
       <div class="card-b rw-rows"><h4>${esc(country.name)}: Land</h4>${metadata(country)}</div>

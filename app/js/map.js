@@ -2,7 +2,10 @@
 (function (K) {
   'use strict';
   const { esc } = K, { icon, chip } = K.ui;
-  const { paths, points } = K.mapData;
+  const expansion = K.mapExpansion;
+  const paths = { ...K.mapData.paths, ...expansion.paths };
+  const points = { ...K.mapData.points, ...expansion.points };
+  const countries = [{ id: 'de', name: 'Deutschland' }, ...expansion.countries];
   // Kleine Vektorsymbole bleiben auch ohne die externe Symbolschrift sichtbar.
   const glyph = (type) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="${{
     person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-7 2-7 5v1h14v-1c0-3-3-5-7-5z',
@@ -53,7 +56,11 @@
         ['frankfurt-oder', 'Frankfurt (Oder)', 'Ali Schneider', 'Tourorganisation', 'Kennt mögliche Tourstopps östlich von Berlin.'],
       ],
     },
+    ...expansion.groups,
   ];
+  const countryGroups = id => groups.filter(g => (g.country || 'de') === id);
+  K.mapCatalog = { countries, countryGroups };
+  const territoryClass = g => g.color ? `km-zone-${g.color}` : `km-${g.id}`;
 
   const targets = new Map(), markers = [];
   for (const group of groups) {
@@ -75,9 +82,6 @@
 
   const rules = K.mapRules;
   const settings = () => K.conf.get('map') || {};
-  const countries = [{ id: 'de', name: 'Deutschland' }, ...Array.from({ length: 7 }, (_, i) => ({
-    id: 'land-' + (i + 2), name: 'Land ' + (i + 2), locked: true,
-  }))];
   const saved = (field, id) => {
     const value = (settings()[field] || {})[id];
     return typeof value === 'string' ? value : undefined;
@@ -102,29 +106,31 @@
     return value ? `<p class="km-description">${esc(value)}</p>` : '';
   };
   const open = g => rules.unlocked(K.store.state, g);
+  const countryOpen = id => rules.countryOpen(K.store.state, id);
+  const canAccess = t => t && countryOpen(t.group.country || 'de');
   const areaStatus = g => open(g) ? 'Freigeschaltet' : 'Gesperrt';
   const thumbnail = url => url ? `<img class="km-nav-logo" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">` : '';
   function countryNav(selected, editor = false) {
     return `<nav class="km-countries" aria-label="Länder">${countries.map(c => {
-      const locked = c.locked, label = displayName(c.id, c.name);
+      const locked = !countryOpen(c.id), label = locked && !editor ? c.name : displayName(c.id, c.name);
       const classes = locked && !editor ? 'km-locked' : 'tonal km-country-active';
       const action = editor ? `data-rw-map-country="${c.id}"` : locked
-        ? `disabled aria-label="${esc(c.name)}, gesperrt"` : 'data-map-select="de"';
-      const mark = locked && !editor ? glyph('lock') : thumbnail(logoOf(c.id)) || (locked ? glyph('lock') : icon('public'));
-      return `<button type="button" class="btn ${classes}" ${action} ${press(c.id, selected)}>${mark}${!locked || editor ? esc(label) : ''}</button>`;
+        ? `disabled aria-label="${esc(label)}, gesperrt" title="${esc(label)}: erst alle Gebiete des vorherigen Landes freischalten"`
+        : `data-map-country="${c.id}"`;
+      const mark = locked ? glyph('lock') : thumbnail(logoOf(c.id)) || icon('public');
+      return `<button type="button" class="btn ${classes}" ${action} ${press(c.id, selected)}>${mark}${esc(label)}</button>`;
     }).join('')}</nav>`;
   }
-  const countryGroups = id => groups.filter(g => (g.country || 'de') === id);
   function groupNav(selected, editor = false, country = 'de') {
     const attr = editor ? 'data-rw-map-group' : 'data-map-select';
-    return `<div class="km-legend" aria-label="Gebiete">${countryGroups(country).map(g => `<button type="button" class="btn sm km-${g.id}" ${attr}="${g.id}" ${press(g.id, selected)}>${open(g) ? '<span class="km-swatch" aria-hidden="true"></span>' : glyph('lock')}${esc(groupName(g))}<small>${areaStatus(g)}</small></button>`).join('')}</div>`;
+    return `<div class="km-legend" aria-label="Gebiete">${countryGroups(country).map(g => `<button type="button" class="btn sm ${territoryClass(g)}" ${attr}="${g.id}" ${press(g.id, selected)}>${open(g) ? '<span class="km-swatch" aria-hidden="true"></span>' : glyph('lock')}${esc(groupName(g))}<small>${areaStatus(g)}</small></button>`).join('')}</div>`;
   }
   const adminEntry = (id, fallback, text, kind, logo) => ({
     id, kind, name: displayName(id, fallback), nameDefault: fallback, nameValue: saved('names', id) || '',
     text: description(id, text), logoDefault: logo || '', logoValue: saved('logos', id) || '',
   });
   K.mapEditor = {
-    countries: () => countries.map(c => Object.assign(adminEntry(c.id, c.name, '', 'Land'), { locked: c.locked })),
+    countries: () => countries.map(c => Object.assign(adminEntry(c.id, c.name, '', 'Land'), { locked: !countryOpen(c.id) })),
     groups: country => countryGroups(country).map(g => ({
       ...adminEntry(g.id, g.name, g.description, 'Gebiet', g.logo),
       entries: [
@@ -136,13 +142,17 @@
   };
   const priceText = q => `${K.eur(q.cost)} + ${K.fmt(q.skill)} Skillpunkte`;
 
-  function details(selected) {
+  function details(selected, country) {
     const t = targets.get(selected);
-    let kind = 'Land', name = displayName('de', 'Deutschland'), body;
+    let kind = 'Land', name = displayName(country.id, country.name), body;
     if (!t) {
-      body = `${chip('Freigeschaltet', 'accent')}${descriptionHTML('de', '')}
+      const currentGroups = countryGroups(country.id);
+      const remaining = currentGroups.filter(g => !open(g)).length;
+      const next = countries[countries.indexOf(country) + 1];
+      body = `${chip(remaining ? 'Verfügbar' : 'Alle Gebiete frei', 'accent')}${descriptionHTML(country.id, '')}
         <p>Wähle ein Gebiet, eine Stadt oder einen Kontakt auf der Karte.</p>
-        ${list('Gebiete', groups.map(g => link(g.id, 'flag', groupName(g), selected)))}`;
+        ${remaining && next ? `<p class="hint">Noch ${remaining} ${remaining === 1 ? 'Gebiet' : 'Gebiete'} bis ${esc(next.name)}.</p>` : ''}
+        ${list('Gebiete', currentGroups.map(g => link(g.id, 'flag', groupName(g), selected)))}`;
     } else {
       name = titleOf(t);
       const g = t.group, back = list('Gebiet', [link(g.id, 'flag', groupName(g), selected)]);
@@ -154,7 +164,7 @@
       } else if (t.kind === 'city') {
         kind = 'Stadt';
         body = `${descriptionHTML(t.id, t.description)}
-          <dl class="km-facts">${fact('Bundesland', t.state)}</dl>${back}`;
+          <dl class="km-facts">${fact(country.id === 'de' ? 'Bundesland' : 'Region', t.state)}</dl>${back}`;
       } else {
         kind = 'Kontaktperson';
         name = titleOf(t);
@@ -167,7 +177,7 @@
         const conditions = blocked ? (prior ? 'Dieser Kontakt wurde bereits genutzt.' : 'Das Gebiet ist bereits freigeschaltet.')
           : 'Ein Versuch. Der angezeigte Preis fällt bei jedem Ergebnis an.';
         body = `<div class="st-person"><div class="km-avatar">
-          <span aria-hidden="true">${esc(initials)}</span><img src="${esc(K.staffAvatarUrl('map-' + t.id))}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">
+          <span aria-hidden="true">${esc(initials)}</span><img src="${esc(logoOf(t.id, K.staffAvatarUrl('map-' + t.id)))}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">
         </div><div><b>${esc(t.role)}</b><small>${esc(t.city)}</small></div></div>
           ${descriptionHTML(t.id, t.description)}
           ${price ? `<dl class="km-facts km-price">${fact(prior ? 'Gezahlt' : 'Preis', priceText(price))}</dl>` : ''}
@@ -183,7 +193,7 @@
   function marker(t, selected) {
     const [x, y] = points[t.id];
     const label = t.kind === 'contact' ? `${titleOf(t)}, Kontaktperson in ${t.city}` : titleOf(t);
-    return `<button type="button" class="km-pin km-${t.kind} km-${t.group.id}"
+    return `<button type="button" class="km-pin km-${t.kind} ${territoryClass(t.group)}"
       data-map-select="${esc(t.id)}" style="--x:${x / 5.1}%;--y:${y / 5.74}%" ${press(t.id, selected)}
       aria-label="${esc(label)}" title="${esc(label)}">${glyph(t.kind === 'contact' ? 'person' : 'pin')}</button>`;
   }
@@ -193,39 +203,43 @@
     const logo = logoOf(g.id, g.logo);
     const mark = logo ? `<image href="${esc(logo)}" x="-26" y="-19" width="52" height="38"/>`
       : '<path class="km-badge-placeholder" d="M-12 -9H12V9H-12Z M-9 5l5-5 4 4 4-6 5 7 M5-5h1"/>';
-    return `<g class="km-badge km-${g.id}" transform="translate(${x} ${y})" aria-hidden="true">
+    return `<g class="km-badge ${territoryClass(g)}" transform="translate(${x} ${y})" aria-hidden="true">
       ${mark}</g>`;
   }
 
   K.views.map = {
     title: 'Map', icon: 'map',
     render(m, st) {
-      const selected = targets.has(st.mapSelection) ? st.mapSelection : 'de';
-      const country = displayName('de', 'Deutschland');
+      const country = countries.find(c => c.id === st.mapCountry && countryOpen(c.id)) || countries[0];
+      const label = displayName(country.id, country.name);
+      const selection = targets.get(st.mapSelection);
+      const selected = (selection?.group.country || 'de') === country.id && selection ? st.mapSelection : country.id;
+      const currentGroups = countryGroups(country.id);
       return `<div id="km-page" class="km-page">
-        <div class="km-toolbar">${countryNav('de')}
+        <div class="km-toolbar">${countryNav(country.id)}
           <span class="chip outline km-points" title="Aktueller gemeinsamer Stand">${icon('psychology')}<span>Skillpunkte</span><b>${K.fmt(m.skillPoints, 1)}</b></span>
         </div>
         <div class="km-layout">
           <section class="card km-atlas" aria-labelledby="km-atlas-title">
-            <header class="card-h"><h3 id="km-atlas-title">${icon('map')}${esc(country)}</h3></header>
+            <header class="card-h"><h3 id="km-atlas-title">${icon('map')}${esc(label)}</h3></header>
             <div class="card-b">
-              ${groupNav(selected)}
+              ${groupNav(selected, false, country.id)}
               <div class="km-canvas">
-                <svg viewBox="0 0 510 574" aria-label="Drei Wrestling-Gebiete: ${esc(country)}" role="group">
+                <svg viewBox="0 0 510 574" aria-label="Wrestling-Gebiete: ${esc(label)}" role="group">
                   <defs><pattern id="km-locked-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                     <rect class="km-hatch-ground" width="9" height="9"/><path class="km-hatch-stroke" d="M0 0V9"/>
                   </pattern></defs>
-                  ${groups.map(g => `<path class="km-region km-${g.id}${open(g) ? '' : ' km-region-locked'}" d="${paths[g.id]}" fill-rule="evenodd"
+                  ${currentGroups.map(g => `<path class="km-region ${territoryClass(g)}${open(g) ? '' : ' km-region-locked'}" d="${paths[g.id]}" fill-rule="evenodd"
                     data-map-select="${g.id}" role="button" tabindex="0" aria-label="${esc(groupName(g))}: ${areaStatus(g)}" ${press(g.id, selected)}><title>${esc(groupName(g))}: ${areaStatus(g)}</title></path>`).join('')}
-                  ${groups.map(promotionBadge).join('')}
+                  ${currentGroups.map(promotionBadge).join('')}
+                  ${(expansion.labels[country.id] || []).map(([x,y,name]) => `<text class="km-inset-label" x="${x}" y="${y}" aria-hidden="true">${esc(name)}</text>`).join('')}
                 </svg>
-                ${markers.map(t => marker(t, selected)).join('')}
+                ${markers.filter(t => (t.group.country || 'de') === country.id).map(t => marker(t, selected)).join('')}
               </div>
               <p class="hint km-hint">Pin: Stadt · Person: Kontakt · Schraffiert: gesperrt</p>
             </div>
           </section>
-          <aside class="card km-detail" aria-labelledby="km-selection" aria-live="polite">${details(selected)}</aside>
+          <aside class="card km-detail" aria-labelledby="km-selection" aria-live="polite">${details(selected, country)}</aside>
         </div>
       </div>`;
     },
@@ -233,12 +247,14 @@
 
   function select(el) {
     const root = el.closest('#km-page'), id = el.dataset.mapSelect;
-    if (!root || !K.state || K.state.view !== 'map' || (id !== 'de' && !targets.has(id))) return;
+    const t = targets.get(id);
+    const country = countries.find(c => c.id === (K.state?.mapCountry || 'de') && countryOpen(c.id)) || countries[0];
+    if (!root || K.state?.view !== 'map' || !canAccess(t) || (t.group.country || 'de') !== country.id) return;
     const panel = root.querySelector('.km-detail');
     const fromPanel = panel.contains(el);
     K.state.mapSelection = id;
-    root.querySelectorAll('[data-map-select]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mapSelect === 'de' || x.dataset.mapSelect === id)));
-    panel.innerHTML = details(id);
+    root.querySelectorAll('[data-map-select]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.mapSelect === id)));
+    panel.innerHTML = details(id, country);
     if (fromPanel) panel.querySelector('h3').focus();
     else if (window.matchMedia('(max-width: 760px)').matches) panel.scrollIntoView({ block: 'nearest' });
   }
@@ -246,7 +262,7 @@
   let asking = false;
   async function contact(el) {
     const t = targets.get(el.dataset.mapContact), m = K.model;
-    if (asking || !m || t?.kind !== 'contact' || el.disabled || open(t.group)) return;
+    if (asking || !m || t?.kind !== 'contact' || !canAccess(t) || el.disabled || open(t.group)) return;
     const quote = { cost: Number(el.dataset.cost), skill: Number(el.dataset.skill) };
     const current = rules.quote(t.group, t.id);
     if (quote.cost !== current.cost || quote.skill !== current.skill) {
@@ -262,10 +278,13 @@
       });
       if (!confirmed || !K.model) return;
       K.rebuild(); // Stand kann während des Dialogs von einem anderen Gerät aktualisiert worden sein.
-      const result = rules.attempt({ ...t.group, name: groupName(t.group) }, t.id, titleOf(t), K.model, quote);
+      const next = countries[countries.findIndex(c => c.id === (t.group.country || 'de')) + 1];
+      const nextWasOpen = next && countryOpen(next.id);
+      const result = rules.attempt(t.group, t.id, titleOf(t), K.model, quote, groupName(t.group));
       if (result.error) { K.toast(result.error); return; }
       K.rebuild();
       if (result.outcome === 'failure') K.toast('Absage. Keine Mail.');
+      else if (next && !nextWasOpen && countryOpen(next.id)) K.toast(`${displayName(next.id, next.name)} ist jetzt verfügbar. Neue Map-Mail im Postfach.`);
       else K.toast('Neue Map-Mail im Postfach.');
     } finally { asking = false; }
   }
@@ -273,6 +292,14 @@
   document.addEventListener('click', e => {
     const request = e.target.closest('#km-page [data-map-contact]');
     if (request) { contact(request); return; }
+    const tab = e.target.closest('#km-page [data-map-country]');
+    if (tab && !tab.disabled && K.state?.view === 'map' && countryOpen(tab.dataset.mapCountry)) {
+      K.state.mapCountry = tab.dataset.mapCountry;
+      K.state.mapSelection = null;
+      K.rebuild();
+      document.querySelector('#km-page [data-map-country][aria-pressed=true]')?.focus();
+      return;
+    }
     const el = e.target.closest('#km-page [data-map-select]');
     if (el) select(el);
   });

@@ -1,15 +1,16 @@
-/* Deutschlandkarte: feste SVG-Ansicht und die vorhandenen Office-Karten/Buttons. */
+/* Länderkarte: feste SVG-Ansicht und die vorhandenen Office-Karten/Buttons. */
 .km-page { display: grid; gap: 16px; }
 .km-countries, .km-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.km-countries .km-locked { width: 42px; justify-content: center; padding-inline: 0; color: var(--muted); opacity: .7; cursor: default; }
+.km-countries .km-locked { justify-content: center; color: var(--muted); opacity: .7; cursor: default; }
 .km-country-active { color: var(--accent); }
 .km-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .48fr); gap: 16px; align-items: start; }
 .km-layout > * { min-width: 0; }
 .km-canvas { position: relative; width: min(100%, 510px); aspect-ratio: 510 / 574; margin: 0 auto; user-select: none; }
 .km-canvas svg { display: block; width: 100%; height: 100%; }
-.km-khw { --km-color: var(--accent); }
-.km-wrestlution { --km-color: var(--purple); }
-.km-gwf { --km-color: var(--blue); }
+.km-inset-label { text-anchor: middle; fill: var(--muted); font: 14px sans-serif; pointer-events: none; }
+.km-zone-1, .km-khw { --km-color: var(--accent); }
+.km-zone-2, .km-wrestlution { --km-color: var(--purple); }
+.km-zone-3, .km-gwf { --km-color: var(--blue); }
 .km-region { fill: color-mix(in srgb, var(--km-color) 38%, var(--surface-2)); stroke: var(--km-color); stroke-width: 1.15; cursor: pointer; }
 .km-region:hover, .km-region:focus-visible, .km-region[aria-pressed=true] { fill: color-mix(in srgb, var(--km-color) 60%, var(--surface-2)); stroke-width: 2; }
 .km-badge { pointer-events: none; }

@@ -328,3 +328,26 @@ Es gibt keine Testsuite. Geprüft wird mit **Chrome ohne Fenster**:
 - **Supabase Free** pausiert Projekte nach etwa einer Woche ohne Nutzung. Im Dashboard reaktivieren, die Daten bleiben.
 - **Updates:** geänderte Dateien hochladen. GitHub Pages ist nach etwa einer Minute aktuell. SQL-Änderungen und die Edge Function gehen getrennt über das Supabase-Dashboard.
  
+
+### Map: Länder und Freischaltung
+
+Die Reihenfolge ist Deutschland → Frankreich → England → Kanada → Mexiko →
+Japan → Australien → USA. Deutschland ist verfügbar; KHW und Wrestlution sind
+schon freigeschaltet. Das jeweils nächste Land öffnet sich erst nach der
+Freischaltung aller Gebiete des vorherigen Landes. Je neuem Land sind drei
+Gebiete mit je vier Städten und drei Kontakten hinterlegt.
+
+Unter **Admin → Regelwerk → Map** lassen sich auch gesperrte Länder vorbereiten.
+Die Platzhalter für Gebiete und Kontakte können dort benannt und mit Logos bzw.
+Profilbildern versehen werden. Preise, Chancen und die Erfolgsgarantie beim
+letzten Kontakt gelten auch für neue Länder. Es werden keine neuen
+Supabase-Tabellen benötigt.
+
+Die statischen Vektoren der neuen Länder entstehen aus den
+[Natural-Earth-Daten](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-details/)
+(Public Domain), siehe `tools/generate_map_expansion.py`. Die Gebiete sind für
+das Spiel zugeschnitten, keine Verwaltungsgrenzen. Frankreich zeigt das
+französische Mutterland einschließlich Korsika; England wird separat gezeigt,
+Alaska und Hawaii sind als Ausschnitte enthalten.
+
+Test: `node --test tests/map-expansion.test.cjs`.
