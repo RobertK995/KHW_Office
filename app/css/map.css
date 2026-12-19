@@ -29,7 +29,9 @@
 .km-detail-body { display: grid; gap: 13px; overflow-wrap: anywhere; }
 .km-detail-body > .chip { justify-self: start; }
 .km-detail-body .st-person { margin-bottom: 0; }
-.km-detail-body .km-contact { justify-self: start; opacity: .65; cursor: default; }
+.km-detail-body .km-contact { justify-self: start; }
+.km-detail-body .km-contact:disabled { opacity: .65; cursor: default; }
+.km-region-locked { stroke-dasharray: 4 2; }
 .km-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; flex: none; border-radius: 14px; background: var(--surface-2); color: var(--muted); }
 .km-avatar img { position: absolute; inset: 0; }
 .km-facts { margin: 0; display: grid; gap: 6px; }

@@ -26,7 +26,7 @@ window.KHW = window.KHW || {};
   const DEVICE = ls.get('khw.device', null) || (() => { const id = 'd' + Math.random().toString(36).slice(2, 10); ls.set('khw.device', id); return id; })();
   const readSet = () => new Set(ls.get('khw.inbox.read', []));
   const markRead = id => { const s = readSet(); if (!s.has(id)) { s.add(id); ls.set('khw.inbox.read', [...s].slice(-2000)); } };
-  const items = () => (K.store.state.inbox || []);
+  const items = () => (K.store.state.inbox || []).concat(K.mapRules ? K.mapRules.notices(K.store.state) : []);
   const find = id => items().find(x => x.id === id);
   const edit = (id, fn) => K.store.update(st => { const it = (st.inbox || []).find(x => x.id === id); if (it) fn(it, st); });
   const CONF = () => Object.assign(K.conf.defaults('inbox'), K.conf.get('inbox') || {});
@@ -237,7 +237,7 @@ window.KHW = window.KHW || {};
     const meta = [it.createdText, it.kind === 'mail' ? (it.origin === 'own' ? `an ${it.who}` : it.whoNote) : it.kind === 'meet' ? `${it.place}${it.whoNote && it.whoNote !== it.who ? ' · ' + it.whoNote : ''}` : it.source].filter(Boolean).join(' · ');
     const chatHead = it.kind === 'mail' && K.skin && K.skin('chat');
     return `<section class="card ib-detail"><header class="card-h"><div class="${chatHead ? 'chat-head' : ''}">${chatHead ? chatAva(it.who) : ''}<div><h3>${chatHead ? '' : icon(LABEL[it.kind][1])}${esc(it.title)}</h3><small>${chatHead ? '<i class="chat-online"></i>online · ' : ''}${esc(meta)}</small></div></div>
-        <span class="ib-actions">${it.kind !== 'news' ? `<button class="btn text" data-ib="${it.status === 'done' ? 'reopen' : 'done'}" data-id="${esc(it.id)}">${icon(it.status === 'done' ? 'undo' : 'task_alt')}${it.status === 'done' ? 'Wieder öffnen' : 'Abschließen'}</button>` : ''}
+        <span class="ib-actions">${it.kind !== 'news' && it.origin !== 'map' ? `<button class="btn text" data-ib="${it.status === 'done' ? 'reopen' : 'done'}" data-id="${esc(it.id)}">${icon(it.status === 'done' ? 'undo' : 'task_alt')}${it.status === 'done' ? 'Wieder öffnen' : 'Abschließen'}</button>` : ''}
         <button class="btn icon" data-ib="del" data-id="${esc(it.id)}" title="Löschen">${icon('delete')}</button></span></header>
       <div class="card-b"><div class="thread">${thread}${busy}</div>${err}${empty}${composer}${admin}</div></section>`;
   }
@@ -324,7 +324,7 @@ window.KHW = window.KHW || {};
       e.stopPropagation();
       if (!it) return;
       K.dialog.confirm({ title: `${it.title} löschen?`, icon: 'delete', danger: true, ok: 'Löschen', text: 'Der Eintrag verschwindet für alle.' })
-        .then(yes => { if (yes) { K.store.update(s => { s.inbox = (s.inbox || []).filter(x => x.id !== id); }); K.rebuild(); } });
+        .then(yes => { if (yes) { K.store.update(s => { if (it.origin === 'map') K.mapRules.deleteNotice(s, id); else s.inbox = (s.inbox || []).filter(x => x.id !== id); }); K.rebuild(); } });
     } else if (act === 'open' && it) {
       st.ibSel = Object.assign({}, st.ibSel, { [it.kind]: id });
       markRead(id);

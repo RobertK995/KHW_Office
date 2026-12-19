@@ -66,6 +66,7 @@ window.KHW = window.KHW || {};
     m.interaction = buildInteraction(S.Interaktionen);
     m.bar = buildBar(S['HK Casino Bar']);
     m.skillPoints = (S.Interaktionen.n('M14') || 0) + ((K.store && K.store.state.game.skillPoints) || 0);   // + Belohnungen im Klickdummy
+    if (K.mapRules && K.store) m.skillPoints -= K.mapRules.attempts(K.store.state).reduce((sum, a) => sum + a.skill, 0);
     m.statusChanges = statusChanges(m);
     return m;
   };

@@ -12,7 +12,7 @@
   }[type]}"/></svg>`;
 
   const groups = [
-    { id: 'khw', name: 'KHW', area: 'Westen', hub: 'Köln', badge: [161, 213], logo: '../img/logos/KHW%20Logo%20W.png',
+    { id: 'khw', name: 'KHW', startOpen: true, area: 'Westen', hub: 'Köln', badge: [161, 213], logo: '../img/logos/KHW%20Logo%20W.png',
       description: 'Köln ist die Heimat von Knight & Hustler Wrestling. Das Gebiet reicht von der Nordsee bis ins Saarland.',
       cities: [
         ['koeln', 'Köln', 'Nordrhein-Westfalen', 'Heimat von KHW und Ausgangspunkt für Shows im Westen.', true],
@@ -26,7 +26,7 @@
         ['kassel', 'Kassel', 'Mia Hoffmann', 'Tourorganisation', 'Unterstützt bei der Planung von Zwischenstopps in Nordhessen.'],
       ],
     },
-    { id: 'wrestlution', name: 'Wrestlution', area: 'Süden', hub: 'Bayern', badge: [326, 438],
+    { id: 'wrestlution', name: 'Wrestlution', startOpen: true, area: 'Süden', hub: 'Bayern', badge: [326, 438],
       description: 'Von Bayern aus deckt Wrestlution den Süden ab, einschließlich Baden-Württemberg.',
       cities: [
         ['muenchen', 'München', 'Bayern', 'Großstadt und zentraler Tourstopp in Oberbayern.'],
@@ -74,6 +74,11 @@
   const list = (title, items) => `<div class="km-detail-list"><h4>${esc(title)}</h4><div class="actions">${items.join('')}</div></div>`;
   const fact = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
 
+  const rules = K.mapRules;
+  const open = g => rules.unlocked(K.store.state, g);
+  const titleOf = t => t.kind === 'contact' ? rules.contactName(t.id, t.name) : t.name;
+  const areaStatus = g => open(g) ? 'Freigeschaltet' : 'Gesperrt';
+
   function details(selected) {
     const t = targets.get(selected);
     let kind = 'Land', name = 'Deutschland', body;
@@ -86,22 +91,30 @@
       const g = t.group, back = list('Gebiet', [link(g.id, 'flag', g.name, selected)]);
       if (t.kind === 'region') {
         kind = 'Gebiet';
-        body = `<p>${esc(g.description)}</p><dl class="km-facts">${fact('Region', g.area)}${fact('Zentrum', g.hub)}</dl>
+        body = `${chip(areaStatus(g), open(g) ? 'accent' : 'outline')}<p>${esc(g.description)}</p><dl class="km-facts">${fact('Region', g.area)}${fact('Zentrum', g.hub)}</dl>
           ${list('Städte', g.cities.map(([id, n]) => link(id, 'location_on', n, selected)))}
-          ${list('Kontaktpersonen', g.contacts.map(([id, , n]) => link(id, 'person', n, selected)))}`;
+          ${list('Kontaktpersonen', g.contacts.map(([id]) => link(id, 'person', titleOf(targets.get(id)), selected)))}`;
       } else if (t.kind === 'city') {
         kind = 'Stadt';
         body = `${t.home ? chip('Heimatstadt', 'accent') : ''}<p>${esc(t.description)}</p>
           <dl class="km-facts">${fact('Bundesland', t.state)}</dl>${back}`;
       } else {
         kind = 'Kontaktperson';
-        const initials = t.name.split(' ').map(n => n[0]).join('');
+        name = titleOf(t);
+        const initials = name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join('');
+        const attempts = rules.forGroup(K.store.state, g.id);
+        const prior = attempts.find(a => a.contact === t.id);
+        const c = rules.config(), blocked = !!prior || open(g);
+        const result = prior ? ({ failure: 'Absage. Es wurde keine Mail verschickt.', surprise: 'Eine Überraschungsmail liegt im Postfach.', success: 'Das Gebiet wurde freigeschaltet.' }[prior.outcome]) : '';
+        const conditions = blocked ? (prior ? 'Dieser Kontakt wurde bereits genutzt.' : 'Das Gebiet ist bereits freigeschaltet.')
+          : `${K.fmt(c.skillCost)} Skillpunkte und zufällig ${K.eur(c.minCost)} bis ${K.eur(c.maxCost)}. Der Höchstbetrag muss verfügbar sein.`;
         body = `<div class="st-person"><div class="km-avatar">
           <span aria-hidden="true">${esc(initials)}</span><img src="${esc(K.staffAvatarUrl('map-' + t.id))}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">
         </div><div><b>${esc(t.role)}</b><small>${esc(t.city)}</small></div></div>
           <p>${esc(t.description)}</p>
-          <button type="button" class="btn primary km-contact" disabled>${icon('mail')}Kontaktieren</button>
-          <dl class="km-facts">${fact('Bedingungen', 'Noch nicht festgelegt.')}</dl>${back}`;
+          <button type="button" class="btn primary km-contact" data-map-contact="${esc(t.id)}" ${blocked ? 'disabled' : ''}>${icon('mail')}Kontaktieren</button>
+          ${result ? `<p class="hint" role="status">${esc(result)}</p>` : ''}
+          <dl class="km-facts">${fact('Bedingungen', conditions)}</dl>${back}`;
       }
     }
     return `<header class="card-h"><div><small>${esc(kind)}</small><h3 id="km-selection" tabindex="-1">${esc(name)}</h3></div></header>
@@ -110,7 +123,7 @@
 
   function marker(t, selected) {
     const [x, y] = points[t.id];
-    const label = t.kind === 'contact' ? `${t.name}, Kontaktperson in ${t.city}` : t.name;
+    const label = t.kind === 'contact' ? `${titleOf(t)}, Kontaktperson in ${t.city}` : t.name;
     return `<button type="button" class="km-pin km-${t.kind} km-${t.group.id}${t.home ? ' km-home' : ''}"
       data-map-select="${esc(t.id)}" style="--x:${x / 5.1}%;--y:${y / 5.74}%" ${press(t.id, selected)}
       aria-label="${esc(label)}" title="${esc(label)}">${glyph(t.kind === 'contact' ? 'person' : t.home ? 'star' : 'pin')}</button>`;
@@ -141,8 +154,8 @@
               <div class="km-legend" aria-label="Gebiete">${flags}</div>
               <div class="km-canvas">
                 <svg viewBox="0 0 510 574" aria-label="Drei Wrestling-Gebiete in Deutschland" role="group">
-                  ${groups.map(g => `<path class="km-region km-${g.id}" d="${paths[g.id]}" fill-rule="evenodd"
-                    data-map-select="${g.id}" role="button" tabindex="0" aria-label="${esc(g.name)}" ${press(g.id, selected)}><title>${esc(g.name)}</title></path>`).join('')}
+                  ${groups.map(g => `<path class="km-region km-${g.id}${open(g) ? '' : ' km-region-locked'}" d="${paths[g.id]}" fill-rule="evenodd"
+                    data-map-select="${g.id}" role="button" tabindex="0" aria-label="${esc(g.name)}: ${areaStatus(g)}" ${press(g.id, selected)}><title>${esc(g.name)}: ${areaStatus(g)}</title></path>`).join('')}
                   ${groups.map(promotionBadge).join('')}
                 </svg>
                 ${markers.map(t => marker(t, selected)).join('')}
@@ -168,7 +181,35 @@
     else if (window.matchMedia('(max-width: 760px)').matches) panel.scrollIntoView({ block: 'nearest' });
   }
 
+  let asking = false;
+  async function contact(el) {
+    const t = targets.get(el.dataset.mapContact), m = K.model;
+    if (asking || !m || !t || el.disabled || open(t.group)) return;
+    const c = rules.config();
+    if (m.skillPoints < c.skillCost) { K.toast('Nicht genug Skillpunkte.'); return; }
+    if (m.finance.balance < c.maxCost) { K.toast('Der Höchstbetrag ist nicht verfügbar.'); return; }
+    asking = true;
+    try {
+      const confirmed = await K.dialog.confirm({
+        title: `${titleOf(t)} kontaktieren?`, icon: 'mail', ok: 'Kontaktieren',
+        text: `Dieser einmalige Versuch kostet ${K.fmt(c.skillCost)} Skillpunkte plus zufällig ${K.eur(c.minCost)} bis ${K.eur(c.maxCost)}. Die Kosten fallen bei jedem Ergebnis an.`,
+      });
+      if (!confirmed || !K.model) return;
+      const updated = rules.config();
+      if (updated.skillCost !== c.skillCost || updated.minCost !== c.minCost || updated.maxCost !== c.maxCost) {
+        K.toast('Die Kosten wurden geändert. Bitte versuche es erneut.'); return;
+      }
+      const result = rules.attempt(t.group, t.id, titleOf(t), K.model);
+      if (result.error) { K.toast(result.error); return; }
+      K.rebuild();
+      if (result.outcome === 'failure') K.toast('Absage. Keine Mail.');
+      else K.toast('Neue Map-Mail im Postfach.');
+    } finally { asking = false; }
+  }
+
   document.addEventListener('click', e => {
+    const request = e.target.closest('#km-page [data-map-contact]');
+    if (request) { contact(request); return; }
     const el = e.target.closest('#km-page [data-map-select]');
     if (el) select(el);
   });
