@@ -18,6 +18,7 @@ from shapely.ops import nearest_points, polylabel, unary_union
 
 from generate_map import polygons
 from map_expansion_catalog import CATALOG
+from map_expansion_layout import NEW, RECTS
 
 
 def project_at(lon, lat):
@@ -71,19 +72,33 @@ def main():
         coords, scale = fit(full, (25, 34, 460, 360) if natural == 'USA' else (29, 34, 452, 506))
         lo, hi = (-180.0, 180.0) if axis == 0 else (-90.0, 90.0)
         edges = [lo, *cuts, hi]
+        layout = RECTS.get(natural, [(n+1, (lo, -90, hi, 90) if axis == 0 else (-180, lo, 180, hi))
+                                     for n, (lo, hi) in enumerate(zip(edges, edges[1:]))])
+        # Include every division crossing on the neighbouring edges so adjacent
+        # polygons still share the same vertices after projection.
+        xs = sorted({v for _, (l, _, r, _) in layout for v in (l, r)})
+        ys = sorted({v for _, (_, b, _, t) in layout for v in (b, t)})
+        bands = {(l,b,r,t): box(l,b,r,t) for l,r in zip(xs,xs[1:]) for b,t in zip(ys,ys[1:])}
         pieces = []
-        for lower, upper in zip(edges, edges[1:]):
-            band = box(lower, -90, upper, 90) if axis == 0 else box(-180, lower, 180, upper)
-            piece = area_only(transform(set_precision(area_only(raw.intersection(segmentize(band, 0.25))), 0.0000001), projection, interleaved=False))
-            pieces.append(piece)
+        for _, (left, bottom, right, top) in layout:
+            # Project every grid cell first, then merge intra-territory seams.
+            cells = []
+            for (l,b,r,t), band in bands.items():
+                if left <= l and r <= right and bottom <= b and t <= top:
+                    geo = set_precision(area_only(raw.intersection(segmentize(band, 0.25))), 0.0000001)
+                    cells.append(area_only(transform(geo, projection, interleaved=False)))
+            pieces.append(unary_union(cells))
         # Shared cuts retain identical vertices in both territories.
         assert coverage_is_valid(pieces), name
         simplified = coverage_simplify(pieces, tolerance=1.5 / scale)
         assert coverage_is_valid(simplified), name
 
         markers = []
-        for idx, ((area, cities, contacts), orig, boundary) in enumerate(zip(regions, pieces, simplified)):
-            slug = f'{cid}-gebiet-{idx+1}'
+        for idx, ((number, _), orig, boundary) in enumerate(zip(layout, pieces, simplified)):
+            area, cities, contacts = NEW.get(natural, {}).get(number) or regions[number-1]
+            if natural == 'ENG' and number == 3:
+                area = 'Midlands und Norden'
+            slug = f'{cid}-gebiet-{number}'
             majority = max(polygons(boundary), key=lambda p: p.area)
             result['paths'][slug] = svg(boundary, coords)
             result['points'][slug] = coords(*polylabel(majority, tolerance=2 / scale).coords[0])
@@ -92,8 +107,8 @@ def main():
                      "badge": result["points"][slug], "description": f"Tourgebiet: {area} ({name}).",
                      "cities": [], "contacts": []}
             for kind, entries in [('cities', cities), ('contacts', contacts)]:
-                for n, (place, state, lon, lat) in enumerate(entries):
-                    key = f'{slug}-{"stadt" if kind == "cities" else "kontakt"}-{n+1}'
+                for n, (place, state, lon, lat, *old_number) in enumerate(entries):
+                    key = f'{slug}-{"stadt" if kind == "cities" else "kontakt"}-{old_number[0] if old_number else n+1}'
                     pt = Point(*projection(lon, lat))
                     assert orig.distance(pt) * scale < 3, f'{place} außerhalb {slug} ({orig.distance(pt) * scale:.1f} px)'
                     if not boundary.covers(pt):

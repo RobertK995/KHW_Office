@@ -95,7 +95,7 @@ window.KHW = window.KHW || {};
     stories: { skill: [0, 3, 4, 5], skillFactor: 2.5, stars: [0, 4, 6], money: [0, 500, 750, 1000, 2000], meBonus: 25 },
 
     /* Postfach (News, Mails, Termine). Nach jeder beendeten Show entstehen 0–4 Einträge, Mails haben Vorrang. */
-    map: { skillCost: 100, minCost: 10000, maxCost: 25000, success: 30, surprise: 10, descriptions: {}, names: {}, logos: {} },
+    map: { skillCost: 100, minCost: 10000, maxCost: 25000, success: 30, surprise: 10, descriptions: {}, names: {}, logos: {}, cityCaps: {} },
     inbox: {
       count: [15, 30, 30, 15, 10],                       // Wahrscheinlichkeit in % für 0, 1, 2, 3, 4 Einträge
       kinds: { mail: 55, meet: 25, news: 20 },          // Anteil je Art nach einer normalen Show

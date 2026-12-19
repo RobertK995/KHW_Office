@@ -11,6 +11,8 @@
 .km-zone-1, .km-khw { --km-color: var(--accent); }
 .km-zone-2, .km-wrestlution { --km-color: var(--purple); }
 .km-zone-3, .km-gwf { --km-color: var(--blue); }
+.km-zone-4 { --km-color: #54bd8a; }
+.km-zone-5 { --km-color: #e7af52; }
 .km-region { fill: color-mix(in srgb, var(--km-color) 38%, var(--surface-2)); stroke: var(--km-color); stroke-width: 1.15; cursor: pointer; }
 .km-region:hover, .km-region:focus-visible, .km-region[aria-pressed=true] { fill: color-mix(in srgb, var(--km-color) 60%, var(--surface-2)); stroke-width: 2; }
 .km-badge { pointer-events: none; }

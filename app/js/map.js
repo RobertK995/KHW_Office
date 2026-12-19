@@ -125,6 +125,11 @@
     const attr = editor ? 'data-rw-map-group' : 'data-map-select';
     return `<div class="km-legend" aria-label="Gebiete">${countryGroups(country).map(g => `<button type="button" class="btn sm ${territoryClass(g)}" ${attr}="${g.id}" ${press(g.id, selected)}>${open(g) ? '<span class="km-swatch" aria-hidden="true"></span>' : glyph('lock')}${esc(groupName(g))}<small>${areaStatus(g)}</small></button>`).join('')}</div>`;
   }
+  const cityInfo = t => ({ id: t.id, name: titleOf(t), baseName: t.name, group: t.group });
+  K.mapPlacesCatalog = () => countries.map(c => ({
+    id: c.id, name: displayName(c.id, c.name), baseName: c.name,
+    cities: countryGroups(c.id).flatMap(g => g.cities.map(([id]) => cityInfo(targets.get(id)))),
+  }));
   const adminEntry = (id, fallback, text, kind, logo) => ({
     id, kind, name: displayName(id, fallback), nameDefault: fallback, nameValue: saved('names', id) || '',
     text: description(id, text), logoDefault: logo || '', logoValue: saved('logos', id) || '',
@@ -134,7 +139,7 @@
     groups: country => countryGroups(country).map(g => ({
       ...adminEntry(g.id, g.name, g.description, 'Gebiet', g.logo),
       entries: [
-        ...g.cities.map(([id, name, , text]) => adminEntry(id, name, text, 'Stadt')),
+        ...g.cities.map(([id, name, , text]) => ({ ...adminEntry(id, name, text, 'Stadt'), city: cityInfo(targets.get(id)) })),
         ...g.contacts.map(([id, , name, , text]) => adminEntry(id, rules.contactName(id, name), text, 'Kontakt')),
       ],
     })),
@@ -151,7 +156,7 @@
       const next = countries[countries.indexOf(country) + 1];
       body = `${chip(remaining ? 'Verfügbar' : 'Alle Gebiete frei', 'accent')}${descriptionHTML(country.id, '')}
         <p>Wähle ein Gebiet, eine Stadt oder einen Kontakt auf der Karte.</p>
-        ${remaining && next ? `<p class="hint">Noch ${remaining} ${remaining === 1 ? 'Gebiet' : 'Gebiete'} bis ${esc(next.name)}.</p>` : ''}
+        ${remaining && next && !countryOpen(next.id) ? `<p class="hint">Noch ${remaining} ${remaining === 1 ? 'Gebiet' : 'Gebiete'} bis ${esc(next.name)}.</p>` : ''}
         ${list('Gebiete', currentGroups.map(g => link(g.id, 'flag', groupName(g), selected)))}`;
     } else {
       name = titleOf(t);
@@ -163,8 +168,14 @@
           ${list('Kontaktpersonen', g.contacts.map(([id]) => link(id, 'person', titleOf(targets.get(id)), selected)))}`;
       } else if (t.kind === 'city') {
         kind = 'Stadt';
+        const venues = K.mapVenues.halls(cityInfo(t));
         body = `${descriptionHTML(t.id, t.description)}
-          <dl class="km-facts">${fact(country.id === 'de' ? 'Bundesland' : 'Region', t.state)}</dl>${back}`;
+          <dl class="km-facts">${fact(country.id === 'de' ? 'Bundesland' : 'Region', t.state)}</dl>
+          <div class="km-detail-list"><h4>Hallen</h4>
+            ${!open(g) ? '<p class="hint">Buchbar, sobald das Gebiet freigeschaltet ist.</p>' : ''}
+            <dl class="km-facts">${venues.map(h => fact(h.name, `${K.fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}`)).join('')}</dl>
+            ${!venues.length ? '<p class="hint">Keine Hallen hinterlegt.</p>' : ''}
+          </div>${back}`;
       } else {
         kind = 'Kontaktperson';
         name = titleOf(t);

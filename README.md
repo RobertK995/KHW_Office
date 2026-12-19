@@ -334,14 +334,27 @@ Es gibt keine Testsuite. Geprüft wird mit **Chrome ohne Fenster**:
 Die Reihenfolge ist Deutschland → Frankreich → England → Kanada → Mexiko →
 Japan → Australien → USA. Deutschland ist verfügbar; KHW und Wrestlution sind
 schon freigeschaltet. Das jeweils nächste Land öffnet sich erst nach der
-Freischaltung aller Gebiete des vorherigen Landes. Je neuem Land sind drei
-Gebiete mit je vier Städten und drei Kontakten hinterlegt.
+Freischaltung aller Gebiete des vorherigen Landes. England hat zwei Gebiete,
+Deutschland, Frankreich, Kanada und Australien haben je drei, Mexiko und Japan
+je vier und die USA fünf. Je Gebiet gibt es vier Städte und drei Kontakte, also
+108 Städte. Vor der Gebietsänderung erworbene Länderfreigaben bleiben erhalten.
 
 Unter **Admin → Regelwerk → Map** lassen sich auch gesperrte Länder vorbereiten.
 Die Platzhalter für Gebiete und Kontakte können dort benannt und mit Logos bzw.
 Profilbildern versehen werden. Preise, Chancen und die Erfolgsgarantie beim
-letzten Kontakt gelten auch für neue Länder. Es werden keine neuen
-Supabase-Tabellen benötigt.
+letzten Kontakt gelten auch für neue Länder.
+
+In **Card → Show bearbeiten** können nur Länder mit mindestens einer
+buchbaren Stadt und Städte in freigeschalteten Gebieten gewählt werden.
+Deutschland/Köln bleibt die Voreinstellung. Alte Veranstaltungsorte bleiben
+unverändert, bis sie in der Card bewusst ersetzt werden. Unter
+**Regelwerk → Map** lässt sich bei jeder Stadt das Hallenlimit in Plätzen
+einstellen; es gilt einschließlich des eingegebenen Werts. Leer setzt die
+Stadt auf ihren voreingestellten Wert zurück. HK Casino und die Besondere Arena
+sind Sonderfälle; im Hallen-Regelwerk lassen sich weitere Typen als Sonderfall
+markieren. Die Stadtinfo zeigt dieselben Hallentypen wie die Card. Für die
+Abrechnung ist weiter der Hallentyp maßgeblich. Keine neuen Supabase-Tabellen
+sind erforderlich.
 
 Die statischen Vektoren der neuen Länder entstehen aus den
 [Natural-Earth-Daten](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-details/)

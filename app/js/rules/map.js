@@ -12,14 +12,20 @@
   };
   const attempts = state => Object.values(state.map || {}).flatMap(a => a && Array.isArray(a.attempts) ? a.attempts : []);
   const forGroup = (state, id) => ((state.map || {})[id] || {}).attempts || [];
-  const unlocked = (state, group) => group.startOpen || forGroup(state, group.id).some(a => a.outcome === 'success');
+  const successIn = (state, id) => forGroup(state, id).some(a => a.outcome === 'success');
+  const unlocked = (state, group) => group.startOpen || successIn(state, group.id) ||
+    (group.id === 'land-3-gebiet-3' && successIn(state, 'land-3-gebiet-2'));
+  // Old saves had three territories. Countries already earned stay available;
+  // new progress must satisfy all of the new zones.
+  const legacyComplete = (state, id) => ['land-5', 'land-6'].includes(id) &&
+    [1, 2, 3].every(n => forGroup(state, id + '-gebiet-' + n).some(a => a.outcome === 'success' && !a.mapLayout));
   function countryOpen(state, id) {
     const catalog = K.mapCatalog;
     const index = catalog.countries.findIndex(c => c.id === id);
     if (index < 0) return false;
     return catalog.countries.slice(0, index).every(c => {
       const groups = catalog.countryGroups(c.id);
-      return groups.length > 0 && groups.every(g => unlocked(state, g));
+      return groups.length > 0 && (groups.every(g => unlocked(state, g)) || legacyComplete(state, c.id));
     });
   }
   const outcome = (v, isLast, roll) => isLast || roll < v.success ? 'success' : roll < v.success + v.surprise ? 'surprise' : 'failure';
@@ -54,8 +60,9 @@
     if (!expected || expected.cost !== cost || expected.skill !== skill) return { error: 'Der Preis hat sich geändert. Bitte versuche es erneut.' };
     if (model.skillPoints < skill) return { error: 'Nicht genug Skillpunkte.' };
     if (Math.round(model.finance.balance * 100) / 100 < cost) return { error: 'Nicht genug Geld für diesen Kontakt.' };
-    const result = outcome(c, done.length === group.contacts.length - 1, K.rand(100));
-    const rec = { contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
+    const left = group.contacts.filter(([key]) => !done.some(a => a.contact === key)).length;
+    const result = outcome(c, left === 1, K.rand(100));
+    const rec = { mapLayout: 2, contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
     if (result !== 'failure') {
       const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model);
       const idea = drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';

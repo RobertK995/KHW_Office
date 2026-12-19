@@ -82,6 +82,9 @@ window.KHW = window.KHW || {};
       const h = H[name], P = (...p) => [name, ...p];
       const body = [
         row('Kapazität', num(S, P('capacity'), h.capacity, { step: 1, min: 0 }), 'Plätze in der Halle'),
+        ['HK Casino', 'Besondere Arena'].includes(name)
+          ? row('Verfügbarkeit', 'Sonderfall: immer verfügbar')
+          : row('Sonderfall', check(S, P('mapSpecial'), h.mapSpecial), 'Umgeht das Hallenlimit aller Städte.'),
         row('Ticketpreis Klasse 1', pair(S, P('price'), h.price, ['PPV', 'normal'], { step: 0.01, min: 0 }), 'PPV / normale Show. Klasse 2 kostet das 1,5-Fache, Klasse 3 das Doppelte'),
         row('Preisklasse 3 vorhanden', check(S, P('noClass3'), h.noClass3, true)),
         row('Verkaufte Tickets', [0, 1, 2].map(i => `<span class="rw-line"><span class="rw-lab">Kl. ${i + 1}</span>${range(S, P('sold', i), h.sold[i], { step: 1, min: 0 })}</span>`).join(''), 'Zufällig zwischen von und bis'),
@@ -100,7 +103,7 @@ window.KHW = window.KHW || {};
         <div class="rw-rows">${body}</div></details>`;
     }).join('');
     return `<section class="card rw-card">${head(S, 'Hallen', 'stadium', `<button class="btn tonal sm" data-rwhall-add>${icon('add')}Halle anlegen</button>`)}
-      <div class="card-b"><p class="hint">Für die Abrechnung zählt nur der Hallentyp. Neue Hallen stehen sofort im Show-Editor zur Wahl.</p>${items}</div></section>`;
+      <div class="card-b"><p class="hint">Für die Abrechnung zählt der Hallentyp. In der Card gilt das Hallenlimit je Stadt (Regelwerk → Map).</p>${items}</div></section>`;
   }
 
   /* ───────────── Finanzen ───────────── */
@@ -294,6 +297,12 @@ window.KHW = window.KHW || {};
       ${attrs(S, ['logos', e.id], 'logo')} value="${esc(e.logoValue)}" placeholder="${esc(e.logoDefault || 'https://…')}">`;
     const descriptionField = e => `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': Beschreibung – ' + e.name)}"
       ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`;
+    const capField = e => {
+      const v = K.mapVenues.cityCut(e.city);
+      return `<label class="ro"><span>Hallenlimit in Plätzen</span>
+        ${num(S, ['cityCaps', e.id], v.override, { nullable: true, min: 0, step: 1, ph: v.fallback, cls: 'wide' })}
+        <small>Bis einschließlich dieses Werts. Leer = Standard (${fmt(v.fallback)} Plätze). Sonderfälle zählen nicht gegen das Limit.</small></label>`;
+    };
     const metadata = e => [
       row('Name', nameField(e), 'Leer = Standardname'),
       row('Logo', logoField(e), 'HTTPS-Bildadresse. Leer = Standardlogo oder Platzhalter.'),
@@ -303,7 +312,7 @@ window.KHW = window.KHW || {};
       <header class="card-h"><h3>${icon('flag')}${esc(group.name)}: Gebiet</h3></header>
       <div class="card-b rw-rows">
         ${metadata(group)}
-        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}</div>`,
+        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}${e.city ? capField(e) : ''}</div>`,
           e.kind === 'Kontakt' ? 'Name und Profilbild sind optional. Ohne eigenen Namen greift der IDB-Name oder Platzhalter.' : '')).join('')}
       </div>
     </section>`;
@@ -370,7 +379,7 @@ window.KHW = window.KHW || {};
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
     if (sec === 'map' && !K.admin?.on) return;
     if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
-    if (!p.ok || (sec === 'map' && el.dataset.kind === 'num' && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
+    if (!p.ok || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
       // Preisart wechseln: fest ↔ abhängig vom Merch (Faktor bleibt erhalten, Standard 12)
       K.conf.edit('store', v => { const it = v[path[0]]; it.dyn = el.value === '' ? null : { merch: Number(el.value), factor: (it.dyn && it.dyn.factor) || 12 }; }, storeBase());

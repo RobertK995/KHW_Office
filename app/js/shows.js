@@ -346,7 +346,12 @@ window.KHW = window.KHW || {};
     if (own(s.key) && !own(s.key).matches) ensureOwn(m, s.key);   // z. B. nur die Reihenfolge am Tag war gespeichert
     const o = own(s.key) || { matches: [], venue: s.venue, name: s.name };
     const v = Object.assign({}, SR().DEFAULT_VENUE, o.venue);
-    const sel = (id, list, cur, attrs) => `<select class="field" id="${id}" ${attrs || ''}>${list.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}" ${String(val) === String(cur) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+    const sel = (id, list, cur, attrs, placeholder) => `<select class="field" id="${id}" ${attrs || ''}>${placeholder ? `<option value="" selected disabled>${esc(placeholder)}</option>` : ''}${list.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}" ${!placeholder && String(val) === String(cur) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
+    const available = K.mapVenues.available(K.store.state);
+    const { country, city } = K.mapVenues.selection(v, available);
+    const hallOptions = city ? K.mapVenues.halls(city) : [];
+    const currentHall = hallOptions.some(h => h.name === v.halle);
+    const old = value => value ? `${value} (bisher)` : 'Bitte wählen';
     // Gewinner, Verlierer und Teilnehmer: mehrere Namen mit Komma; Vorschläge aus allen Wrestlern und Teams.
     const inp = (i, f, val, ph, sug, multi) => `<input class="field" id="sm-${i}-${f}" data-sm="${f}" data-i="${i}" value="${esc(val)}" placeholder="${ph}" ${sug ? `data-suggest="${sug}"` : ''} ${multi ? 'data-suggest-multi' : ''} autocomplete="off">`;
     const titles = m.titles.map(t => t.name);
@@ -373,11 +378,13 @@ window.KHW = window.KHW || {};
         <h5>Show</h5>
         <div class="form-row four">
           <label class="ro"><span>Name ${s.type === 'PPV' || s.extra ? '' : '(optional)'}</span><input class="field" id="sv-name" data-sv="name" value="${esc(o.name || '')}" placeholder="${s.type === 'PPV' ? 'Name des PPV' : s.extra ? 'Name des Events' : esc(s.type + ' #' + s.typeIndex)}"></label>
-          <label class="ro"><span>Land</span><input class="field" id="sv-land" data-sv="land" value="${esc(v.land)}"></label>
-          <label class="ro"><span>Stadt</span><input class="field" id="sv-stadt" data-sv="stadt" value="${esc(v.stadt)}"></label>
-          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', SR().HALL_NAMES, v.halle, 'data-sv="halle"')}</label>
+          <label class="ro"><span>Land</span>${sel('sv-land', available.map(c => [c.id, c.name]), country?.id, 'data-sv="land"', !country && old(v.land))}</label>
+          <label class="ro"><span>Stadt</span>${sel('sv-stadt', (country?.cities || []).map(c => [c.id, c.name]), city?.id, `data-sv="stadt" ${country ? '' : 'disabled'}`, !city && old(v.stadt))}</label>
+          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.name, `${h.name} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(v.halle))}</label>
         </div>
-        <p class="hint">Für die Abrechnung zählt nur der Hallentyp. ${SR().HALLS[v.halle] && SR().HALLS[v.halle].assumed ? 'Für die Besondere Arena sind die Werte vorläufig angenommen.' : ''}</p>
+        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab; Sonderfälle sind immer verfügbar.
+          ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}
+          ${SR().HALLS[v.halle]?.assumed ? 'Für die Besondere Arena sind die Werte vorläufig angenommen.' : ''}</p>
         ${sameDay(m, s)}
         <h5>Matches und Segmente <small>${o.matches.length} Einträge · ${starTxt(total) || '0 ★'}</small></h5>
         <div class="table-wrap"><table class="table edit-table"><thead><tr><th>#</th><th>Typ</th><th>Gewinner</th><th>Verlierer</th><th>Teilnehmer</th><th>Storyline</th><th>Wette</th><th>Notizen</th><th></th></tr></thead>
@@ -626,7 +633,7 @@ window.KHW = window.KHW || {};
       if (['winner', 'loser', 'extra'].includes(t.dataset.sm)) refreshBet();
       if (t.tagName === 'TEXTAREA') grow(t);
     }
-    else if (t.dataset.sv && t.tagName !== 'SELECT') edit(k, o => { if (t.dataset.sv === 'name') o.name = t.value; else o.venue = Object.assign({}, SR().DEFAULT_VENUE, o.venue, { [t.dataset.sv]: t.value }); });
+    else if (t.dataset.sv === 'name') edit(k, o => { o.name = t.value; });
   });
   document.addEventListener('change', e => {
     const t = e.target, st = K.state;
@@ -642,7 +649,14 @@ window.KHW = window.KHW || {};
       if (['winner', 'loser', 'extra', 'type'].includes(t.dataset.sm) && blockInjured(k, Number(t.dataset.i))) return;
       refreshBet();
     }
-    else if (t.dataset.sv === 'halle') { edit(k, o => { o.venue = Object.assign({}, SR().DEFAULT_VENUE, o.venue, { halle: t.value }); }); K.rebuild(); }
+    else if (['land', 'stadt', 'halle'].includes(t.dataset.sv)) {
+      const current = Object.assign({}, SR().DEFAULT_VENUE, own(k).venue);
+      const next = K.mapVenues.change(K.store.state, current, t.dataset.sv, t.value);
+      if (next) edit(k, o => { o.venue = next; });
+      else K.toast('Dieser Ort oder Hallentyp ist nicht verfügbar.');
+      K.rebuild();
+      document.getElementById(t.id)?.focus({ preventScroll: true });
+    }
   });
 
   /* ───────────── Sterne: Wert aus der Mausposition (linke Hälfte = halber Stern), Vorschau beim Überfahren ───────────── */
