@@ -32,6 +32,10 @@
 .km-detail-body .km-contact:disabled { opacity: .65; cursor: default; }
 .km-region-locked { fill: url(#km-locked-hatch); stroke: var(--muted); }
 .km-region-locked:hover, .km-region-locked:focus-visible, .km-region-locked[aria-pressed=true] { fill: url(#km-locked-hatch); stroke: var(--text); }
+/* SVG-Fokus folgt der Gebietsgrenze statt des rechteckigen Browserrahmens. */
+.km-region:focus { outline: none; }
+.km-region:focus-visible { stroke: var(--text); stroke-width: 3; }
+@media (forced-colors: active) { .km-region:focus-visible { stroke: Highlight; } }
 .km-hatch-ground { fill: color-mix(in srgb, var(--bg) 84%, var(--blue)); }
 .km-hatch-stroke { stroke: var(--muted); stroke-opacity: .55; stroke-width: 3; }
 .km-legend button svg { width: 14px; height: 14px; flex: none; }
