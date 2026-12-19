@@ -113,6 +113,20 @@ window.KHW = window.KHW || {};
   const btn = (label, act, opt = {}) => `<button class="btn ${opt.cls || 'primary'}" data-ct="${act}" ${opt.disabled ? `disabled title="${esc(opt.disabled)}"` : ''} ${opt.name ? `data-name="${esc(opt.name)}"` : ''}>${opt.icon ? ui().icon(opt.icon) : ''}${esc(label)}</button>`;
   const durLabel = d => d === 'Einmalig' ? 'Einmalig' : `${d} ${Number(d) === 1 ? 'Monat' : 'Monate'}`;
 
+  function archiveWeek(m, signedAt) {
+    const show = m.show(signedAt);
+    let date = show && show.date;
+    if (!date) {
+      // Alte Verträge können die Nummer des Card-Rasters oder den Schlüssel einer Showreihe enthalten.
+      const key = String(signedAt);
+      const n = /^\d+$/.test(key) ? Number(key) : 0;
+      const series = /:(?:(\d+)-)?(\d{1,2})-([1-4])$/.exec(key);
+      if (n >= 1 && n <= K.MONTHS.length * 10) date = K.showDate(n);
+      else if (series && Number(series[2]) < K.MONTHS.length) date = { year: series[1] ? Number(series[1]) : K.YEAR, month: Number(series[2]), week: Number(series[3]) };
+    }
+    return date ? C().weekLabel({ curDate: date }) : '–';
+  }
+
   function offerBlock(no, title, price, termLabel, terms, act, note) {
     return `<div class="offer">
       <div class="offer-h"><small class="sub">Angebot ${no}${title ? ' · ' + esc(title) : ''}</small>${note || ''}</div>
@@ -183,8 +197,8 @@ window.KHW = window.KHW || {};
 
     // Archiv
     const done = K.store.state.contracts.slice().reverse();
-    const archive = done.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Wrestler</th><th>Show</th><th>Laufzeit</th><th class="num">Gehalt</th><th>Bedingungen</th><th class="num">Ab Show</th></tr></thead><tbody>${done.map(c =>
-      `<tr><td>${u.wl(c.person)}</td><td>${u.showChip(c.show)}</td><td>${esc(durLabel(c.duration))}${c.endMonth ? `<br><small>${c.extended ? 'verlängert ' : ''}bis ${esc(c.endMonth)}</small>` : c.duration === 'Einmalig' ? '<br><small>bis zum ersten Auftritt</small>' : ''}</td><td class="num">${eur(c.price)}</td><td>${c.terms.map(esc).join('<br>') || '<span class="muted">keine</span>'}</td><td class="num">${typeof c.signedAt === 'number' ? c.signedAt : esc(m.show(c.signedAt) ? u.showTitle(m.show(c.signedAt)) : '')}</td></tr>`).join('')}</tbody></table></div>`
+    const archive = done.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Wrestler</th><th>Show</th><th>Laufzeit</th><th class="num">Gehalt</th><th>Bedingungen</th><th class="num">Ab Spielwoche</th></tr></thead><tbody>${done.map(c =>
+      `<tr><td>${u.wl(c.person)}</td><td>${u.showChip(c.show)}</td><td>${esc(durLabel(c.duration))}${c.endMonth ? `<br><small>${c.extended ? 'verlängert ' : ''}bis ${esc(c.endMonth)}</small>` : c.duration === 'Einmalig' ? '<br><small>bis zum ersten Auftritt</small>' : ''}</td><td class="num">${eur(c.price)}</td><td>${c.terms.map(esc).join('<br>') || '<span class="muted">keine</span>'}</td><td class="num">${esc(archiveWeek(m, c.signedAt))}</td></tr>`).join('')}</tbody></table></div>`
       : u.empty('Noch kein Vertrag abgeschlossen.');
 
     return `<div class="contract-layout">

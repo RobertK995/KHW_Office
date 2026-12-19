@@ -59,7 +59,7 @@ window.KHW = window.KHW || {};
     if (menu && !menu.contains(e.target) && !(owner && owner.anchor.contains(e.target))) close();
   });
   window.addEventListener('resize', place);
-  document.addEventListener('scroll', e => { if (menu && !menu.contains(e.target)) close(); }, true);
+  document.addEventListener('scroll', e => { if (menu && e.target !== owner.anchor && !menu.contains(e.target)) close(); }, true);
 
   /* ───────────── Auswahlfelder ───────────── */
   const labelOf = sel => { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ''; };

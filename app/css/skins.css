@@ -83,7 +83,11 @@
 .xf-chat .thread { padding: 6px 2px; }
 .xf-chat .bubble { border-radius: 18px; box-shadow: 0 1px 2px rgba(36, 26, 59, .08); }
 .xf-chat .bubble.gm { background: #fff; border-bottom-left-radius: 4px; }
-.xf-chat .bubble.me { background: linear-gradient(135deg, #8b6cff, #7c5cff); color: #fff; border-bottom-right-radius: 4px; } .xf-chat .bubble.me small { color: rgba(255, 255, 255, .8); }
+.xf-chat .bubble.me { background: linear-gradient(135deg, #5833bf, #4929a7); color: #fff; border-bottom-right-radius: 4px; } .xf-chat .bubble.me small { color: rgba(255, 255, 255, .85); }
+.xf-chat .bubble.me .ib-rolls .res-mid, .xf-chat .bubble.me .ib-rolls .chip.outline { color: #fff; }
+.xf-chat .bubble.me .ib-rolls .chip.outline { border-color: rgba(255, 255, 255, .65); }
+.xf-chat .bubble.me .ib-rolls .res-ok { color: #ddffd5; }
+.xf-chat .bubble.me .ib-rolls .res-bad { color: #ffd4d7; }
 .xf-chat .ib-compose { background: #fff; border-top: 1px solid var(--line); margin: 0 -20px -18px; padding: 12px 20px 16px; }
 .xf-chat .ib-compose textarea.field { border-radius: 18px; background: #f3f1fa; }
 .xf-chat .btn.primary { border-radius: 999px; }

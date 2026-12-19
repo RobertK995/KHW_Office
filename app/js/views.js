@@ -289,6 +289,7 @@ window.KHW = window.KHW || {};
         ${big ? `<span class="belt-tag">${icon('workspace_premium')}Haupttitel</span>` : ''}
         <img class="belt-img" src="${esc(K.titleImage(t.name))}" alt="" referrerpolicy="no-referrer" onerror="this.src='${K.TITLE_IMG}'"><small>${esc(t.name)}</small>
         <h3>${t.holder ? (wlList(t.holder.replace(/\s*&\s*/g, ', ')) || esc(t.holder)) : 'Vakant'}</h3>
+        ${K.admin && K.admin.on ? `<button type="button" class="btn text" data-title-holder="${esc(t.name)}">${icon('edit')}Titelträger wechseln</button>` : ''}
         ${cur && cur.len !== null ? `<small class="reign-now">${icon('schedule')}seit ${cur.len <= 0 ? 'dieser Woche' : `${cur.len} ${cur.len === 1 ? 'Woche' : 'Wochen'}`}</small>` : ''}
         ${past.length ? `<details><summary>${past.length} frühere Träger</summary><ol>${past.map(x => `<li>${esc(x.holder)}${weeks(x.len)}</li>`).join('')}</ol></details>` : ''}</div></section>`;
       };
@@ -303,6 +304,33 @@ window.KHW = window.KHW || {};
       }).join('');
     },
   };
+
+  // Admin-Korrektur: nutzt dieselbe Historie und denselben Abgleich wie ein Titelwechsel bei Show-Ende.
+  document.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-title-holder]'), m = K.model;
+    if (!btn || !(K.admin && K.admin.on) || !m) return;
+    const title = btn.dataset.titleHolder, t = m.titles.find(x => x.name === title);
+    if (!t) return;
+    const v = await K.dialog.form({
+      title: 'Titelträger wechseln', icon: 'emoji_events', ok: 'Wechsel speichern',
+      text: `${title} · Aktuell: ${t.holder || 'vakant'}`,
+      fields: [{ id: 'holder', label: 'Neuer Titelträger', suggest: 'fighters', multi: true,
+        hint: 'Wrestler oder ein Team wählen. Mehrere Wrestler mit Komma trennen.' }],
+    });
+    if (!v || !(K.admin && K.admin.on) || !K.model) return;
+    const current = K.model, currentTitle = current.titles.find(x => x.name === title);
+    if (!currentTitle || currentTitle.holder !== t.holder) { K.toast('Der Titel wurde inzwischen geändert. Bitte versuche es erneut.'); return; }
+    const names = [...new Set(K.splitNames(v.holder))];
+    const isTeam = names.length === 1 && current.teamByName && current.teamByName.has(names[0]);
+    if (!names.length || (!isTeam && !names.every(n => current.byName.has(n)))) {
+      K.toast('Bitte bekannte Wrestler oder genau ein Team auswählen.'); return;
+    }
+    const holder = names.join(' & ');
+    if (holder === currentTitle.holder) return;
+    K.store.update(st => { st.titles[title] = (st.titles[title] || []).concat({ holder, show: current.currentShow }); });
+    K.rebuild();
+    K.toast(`${title}: ${holder} ist jetzt Titelträger.`);
+  });
 
   /* Rabatte (Store und Veranstaltungsorte getrennt) und Store-Artikel zum Kaufen */
   const discountSel = kind => { const d = K.discount ? K.discount(kind) : 0; return `<label class="disc-sel" title="Rabatt">${icon('sell')}<select class="field" data-disc="${kind}">${[...new Set([0, ...K.conf.get('finance').discounts, d])].sort((a, b) => a - b).map(v => `<option value="${v}" ${v === d ? 'selected' : ''}>${v ? v + ' % Rabatt' : 'Kein Rabatt'}</option>`).join('')}</select></label>`; };
@@ -400,25 +428,28 @@ window.KHW = window.KHW || {};
     if (!n || n.length !== 3 || n.some(x => Number(x) > 255)) return { error: 'RGB bitte als drei Zahlen von 0 bis 255, z. B. 7/16/58 (oder #07103A).' };
     return { rgb: n.map(Number) };
   };
-  function addItem(cat, note) {
+  function addItem(cat, note, draft = {}) {
     K.dialog.form({
       title: 'Neuen Gegenstand einlagern', icon: 'add_box', ok: 'Einlagern',
       text: (note ? note + '\n\n' : '') + 'Belegt einen freien Platz im Lager.',
       fields: [
         { id: 'category', label: 'Kategorie', type: 'select', value: cat || K.STORAGE_CATS[0], options: K.STORAGE_CATS.map(c => [c, c]) },
-        { id: 'label', label: 'Name', placeholder: 'z. B. Blau, Gold-Schwarz, Leiter …' },
-        { id: 'rgb', label: 'RGB-Wert (optional)', placeholder: 'z. B. 7/16/58' },
-        { id: 'image', label: 'Bild-Adresse (optional)', placeholder: 'https://… – leer = Bild der Kategorie' },
+        { id: 'label', label: 'Name', value: draft.label, placeholder: 'z. B. Blau, Gold-Schwarz, Leiter …' },
+        { id: 'count', label: 'Anzahl', type: 'number', step: '1', value: draft.count ?? 1 },
+        { id: 'rgb', label: 'RGB-Wert (optional)', value: draft.rgb, placeholder: 'z. B. 7/16/58' },
+        { id: 'image', label: 'Bild-Adresse (optional)', value: draft.image, placeholder: 'https://… – leer = Bild der Kategorie' },
       ],
     }).then(v => {
       if (!v) return;
       const label = v.label.trim(), c = parseRgb(v.rgb), image = (v.image || '').trim();
-      if (!label) { addItem(v.category, 'Bitte einen Namen eingeben.'); return; }
-      if (c.error) { addItem(v.category, c.error); return; }
+      const count = Number(v.count);
+      if (!label) { addItem(v.category, 'Bitte einen Namen eingeben.', v); return; }
+      if (!Number.isSafeInteger(count) || count < 1) { addItem(v.category, 'Bitte eine ganze Anzahl von mindestens 1 eingeben.', v); return; }
+      if (c.error) { addItem(v.category, c.error, v); return; }
       const s = M.storage, have = s.items.filter(i => i.count >= 1).length;
       if (s.capacity && have >= s.capacity) { K.toast('Kein freier Platz mehr – erst das Lager ausbauen.'); return; }
       const id = 'a' + Date.now().toString(36);
-      K.store.update(st => { st.storage = Object.assign({}, st.storage); st.storage.added = (st.storage.added || []).concat({ id, category: v.category, label, rgb: c.rgb, count: 1, image }); });
+      K.store.update(st => { st.storage = Object.assign({}, st.storage); st.storage.added = (st.storage.added || []).concat({ id, category: v.category, label, rgb: c.rgb, count, image }); });
       K.rebuild(); K.toast(`Eingelagert: ${v.category} – ${label}`);
     });
   }
