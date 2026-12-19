@@ -55,7 +55,7 @@ def main():
     assert len(assigned) == len(set(assigned)) == 16 and set(assigned) == set(states)
     geoms = [unary_union([states[s] for s in codes.split()]) for codes, _ in TERRITORIES.values()]
     assert coverage_is_valid(geoms), "Source regions have overlapping polygons or mismatched borders."
-    simplified = coverage_simplify(geoms, tolerance=1800)
+    simplified = coverage_simplify(geoms, tolerance=8500)
     assert coverage_is_valid(simplified)
     x0, y0, x1, y1 = unary_union(geoms).bounds
     scale = min(448 / (x1 - x0), 520 / (y1 - y0))
@@ -73,6 +73,7 @@ def main():
         for key, lon, lat in markers:
             xy = project(lon, lat)
             assert orig.covers(Point(*xy)), f"{key} outside {name}"
+            assert geom.covers(Point(*xy)), f"{key} outside simplified {name}"
             result["points"][key] = coords(*xy)
     target = Path(__file__).resolve().parents[1] / "app/js/map-data.js"
     target.write_text(

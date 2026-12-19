@@ -284,13 +284,18 @@ window.KHW = window.KHW || {};
     const c = K.mapRules.config(), S = 'map', opts = { step: 1, min: 0 };
     const money = `${num(S, ['minCost'], c.minCost, Object.assign({}, opts, { max: c.maxCost }))}<span class="unit">€ bis</span>${num(S, ['maxCost'], c.maxCost, { step: 1, min: c.minCost })}<span class="unit">€</span>`;
     const chance = (key, max) => `${num(S, [key], c[key], Object.assign({}, opts, { max }))}<span class="unit">%</span>`;
+    const descriptions = K.mapDescriptionGroups().map(g => `<section class="card rw-card">
+      <header class="card-h"><h3>${icon('edit_note')}${esc(g.name)}: Kartentexte</h3></header>
+      <div class="card-b rw-rows">${g.entries.map(e => row(`${e.kind}: ${e.name}`,
+        `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': ' + e.name)}" ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`)).join('')}</div>
+    </section>`).join('');
     return `<section class="card rw-card">${head(S, 'Map', 'map')}<div class="card-b rw-rows">
       ${row('Skillpunkte je Kontakt', num(S, ['skillCost'], c.skillCost, opts))}
       ${row('Zufällige Kosten je Kontakt', money)}
       ${row('Erfolg per Mail', chance('success', 100 - c.surprise))}
       ${row('Überraschungsmail', chance('surprise', 100 - c.success))}
       ${row('Direkte Absage', `<b>${100 - c.success - c.surprise} %</b>`, 'Rest bis 100 %. Der letzte unversuchte Kontakt ist garantiert erfolgreich, wenn das Gebiet noch gesperrt ist.')}
-    </div></section>`;
+    </div></section>${descriptions}`;
   }
 
   const RENDER = { contract, halls, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
@@ -335,7 +340,7 @@ window.KHW = window.KHW || {};
     const el = e.target;
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
-    if (!p.ok || (sec === 'map' && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
+    if (!p.ok || (sec === 'map' && el.dataset.kind === 'num' && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
       // Preisart wechseln: fest ↔ abhängig vom Merch (Faktor bleibt erhalten, Standard 12)
       K.conf.edit('store', v => { const it = v[path[0]]; it.dyn = el.value === '' ? null : { merch: Number(el.value), factor: (it.dyn && it.dyn.factor) || 12 }; }, storeBase());

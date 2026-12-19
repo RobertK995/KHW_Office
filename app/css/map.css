@@ -13,12 +13,10 @@
 .km-region { fill: color-mix(in srgb, var(--km-color) 38%, var(--surface-2)); stroke: var(--km-color); stroke-width: 1.15; cursor: pointer; }
 .km-region:hover, .km-region:focus-visible, .km-region[aria-pressed=true] { fill: color-mix(in srgb, var(--km-color) 60%, var(--surface-2)); stroke-width: 2; }
 .km-badge { pointer-events: none; }
-.km-badge rect { fill: var(--surface-2); stroke: var(--km-color); stroke-width: 1.1; }
 .km-badge-placeholder { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .km-pin { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(20px, 5%, 26px); aspect-ratio: 1; padding: 0; border: 1px solid var(--km-color); border-radius: 50%; color: var(--text); background: var(--surface-2); cursor: pointer; }
 .km-pin svg, .km-locked svg { width: 16px; height: 16px; }
 .km-pin.km-contact { border-style: dashed; }
-.km-pin.km-home { color: var(--accent); }
 .km-pin:hover, .km-pin:focus-visible, .km-pin[aria-pressed=true] { z-index: 1; outline: 2px solid var(--km-color); outline-offset: 2px; }
 .km-legend { justify-content: center; }
 .km-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--km-color); }
@@ -28,10 +26,16 @@
 .km-detail .card-h h3 { font: var(--display-w) 21px var(--display); }
 .km-detail-body { display: grid; gap: 13px; overflow-wrap: anywhere; }
 .km-detail-body > .chip { justify-self: start; }
+.km-description { white-space: pre-line; }
 .km-detail-body .st-person { margin-bottom: 0; }
 .km-detail-body .km-contact { justify-self: start; }
 .km-detail-body .km-contact:disabled { opacity: .65; cursor: default; }
-.km-region-locked { stroke-dasharray: 4 2; }
+.km-region-locked { fill: url(#km-locked-hatch); stroke: var(--muted); }
+.km-region-locked:hover, .km-region-locked:focus-visible, .km-region-locked[aria-pressed=true] { fill: url(#km-locked-hatch); stroke: var(--text); }
+.km-hatch-ground { fill: color-mix(in srgb, var(--bg) 84%, var(--blue)); }
+.km-hatch-stroke { stroke: var(--muted); stroke-opacity: .55; stroke-width: 3; }
+.km-legend button svg { width: 14px; height: 14px; flex: none; }
+.km-legend button small { font-size: 11px; }
 .km-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; flex: none; border-radius: 14px; background: var(--surface-2); color: var(--muted); }
 .km-avatar img { position: absolute; inset: 0; }
 .km-facts { margin: 0; display: grid; gap: 6px; }

@@ -6,7 +6,6 @@
   // Kleine Vektorsymbole bleiben auch ohne die externe Symbolschrift sichtbar.
   const glyph = (type) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="${{
     person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-7 2-7 5v1h14v-1c0-3-3-5-7-5z',
-    star: 'm12 2 3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1-5.9 3.1 1.1-6.6L2.4 9 9 8z',
     pin: 'M12 2a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z',
     lock: 'M17 9V7a5 5 0 0 0-10 0v2H5v12h14V9zm-8 0V7a3 3 0 0 1 6 0v2zm3 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
   }[type]}"/></svg>`;
@@ -15,7 +14,7 @@
     { id: 'khw', name: 'KHW', startOpen: true, area: 'Westen', hub: 'Köln', badge: [161, 213], logo: '../img/logos/KHW%20Logo%20W.png',
       description: 'Köln ist die Heimat von Knight & Hustler Wrestling. Das Gebiet reicht von der Nordsee bis ins Saarland.',
       cities: [
-        ['koeln', 'Köln', 'Nordrhein-Westfalen', 'Heimat von KHW und Ausgangspunkt für Shows im Westen.', true],
+        ['koeln', 'Köln', 'Nordrhein-Westfalen', 'Heimat von KHW und Ausgangspunkt für Shows im Westen.'],
         ['bremen', 'Bremen', 'Bremen', 'Hansestadt an der Weser und Anlaufpunkt im Norden des Gebiets.'],
         ['marburg', 'Marburg', 'Hessen', 'Universitätsstadt an der Lahn, abseits der großen Metropolen.'],
         ['trier', 'Trier', 'Rheinland-Pfalz', 'Stadt an der Mosel und westlicher Halt für eine Tour.'],
@@ -43,7 +42,7 @@
     { id: 'gwf', name: 'GWF', area: 'Norden & Osten', hub: 'Berlin', badge: [329, 163],
       description: 'Berlin ist die Heimat der GWF. Das Gebiet erstreckt sich von Sachsen über Brandenburg bis an die Küste.',
       cities: [
-        ['berlin', 'Berlin', 'Berlin', 'Heimat der GWF und Ausgangspunkt für Shows in der Region.', true],
+        ['berlin', 'Berlin', 'Berlin', 'Heimat der GWF und Ausgangspunkt für Shows in der Region.'],
         ['leipzig', 'Leipzig', 'Sachsen', 'Großer Tourstopp im Süden des Gebiets.'],
         ['luebeck', 'Lübeck', 'Schleswig-Holstein', 'Hansestadt an der Trave nahe der Ostseeküste.'],
         ['neubrandenburg', 'Neubrandenburg', 'Mecklenburg-Vorpommern', 'Kleinerer Tourstopp an der Mecklenburgischen Seenplatte.'],
@@ -59,8 +58,8 @@
   const targets = new Map(), markers = [];
   for (const group of groups) {
     targets.set(group.id, { kind: 'region', group, name: group.name });
-    for (const [id, name, state, description, home] of group.cities) {
-      const t = { kind: 'city', id, name, state, description, home, group };
+    for (const [id, name, state, description] of group.cities) {
+      const t = { kind: 'city', id, name, state, description, group };
       targets.set(id, t); markers.push(t);
     }
     for (const [id, city, name, role, description] of group.contacts) {
@@ -75,6 +74,22 @@
   const fact = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
 
   const rules = K.mapRules;
+  const description = (id, fallback) => {
+    const value = (K.conf.get('map').descriptions || {})[id];
+    return typeof value === 'string' ? value : fallback;
+  };
+  K.mapDescriptionGroups = () => groups.map(g => ({
+    name: g.name,
+    entries: [
+      { id: g.id, name: g.name, kind: 'Gebiet', text: description(g.id, g.description) },
+      ...g.cities.map(([id, name, , text]) => ({ id, name, kind: 'Stadt', text: description(id, text) })),
+      ...g.contacts.map(([id, , name, , text]) => ({ id, name: rules.contactName(id, name), kind: 'Kontakt', text: description(id, text) })),
+    ],
+  }));
+  function descriptionHTML(id, fallback) {
+    const text = description(id, fallback);
+    return text ? `<p class="km-description">${esc(text)}</p>` : '';
+  }
   const open = g => rules.unlocked(K.store.state, g);
   const titleOf = t => t.kind === 'contact' ? rules.contactName(t.id, t.name) : t.name;
   const areaStatus = g => open(g) ? 'Freigeschaltet' : 'Gesperrt';
@@ -91,12 +106,12 @@
       const g = t.group, back = list('Gebiet', [link(g.id, 'flag', g.name, selected)]);
       if (t.kind === 'region') {
         kind = 'Gebiet';
-        body = `${chip(areaStatus(g), open(g) ? 'accent' : 'outline')}<p>${esc(g.description)}</p><dl class="km-facts">${fact('Region', g.area)}${fact('Zentrum', g.hub)}</dl>
+        body = `${chip(areaStatus(g), open(g) ? 'accent' : 'outline')}${descriptionHTML(g.id, g.description)}<dl class="km-facts">${fact('Region', g.area)}${fact('Zentrum', g.hub)}</dl>
           ${list('Städte', g.cities.map(([id, n]) => link(id, 'location_on', n, selected)))}
           ${list('Kontaktpersonen', g.contacts.map(([id]) => link(id, 'person', titleOf(targets.get(id)), selected)))}`;
       } else if (t.kind === 'city') {
         kind = 'Stadt';
-        body = `${t.home ? chip('Heimatstadt', 'accent') : ''}<p>${esc(t.description)}</p>
+        body = `${descriptionHTML(t.id, t.description)}
           <dl class="km-facts">${fact('Bundesland', t.state)}</dl>${back}`;
       } else {
         kind = 'Kontaktperson';
@@ -111,7 +126,7 @@
         body = `<div class="st-person"><div class="km-avatar">
           <span aria-hidden="true">${esc(initials)}</span><img src="${esc(K.staffAvatarUrl('map-' + t.id))}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">
         </div><div><b>${esc(t.role)}</b><small>${esc(t.city)}</small></div></div>
-          <p>${esc(t.description)}</p>
+          ${descriptionHTML(t.id, t.description)}
           <button type="button" class="btn primary km-contact" data-map-contact="${esc(t.id)}" ${blocked ? 'disabled' : ''}>${icon('mail')}Kontaktieren</button>
           ${result ? `<p class="hint" role="status">${esc(result)}</p>` : ''}
           <dl class="km-facts">${fact('Bedingungen', conditions)}</dl>${back}`;
@@ -124,9 +139,9 @@
   function marker(t, selected) {
     const [x, y] = points[t.id];
     const label = t.kind === 'contact' ? `${titleOf(t)}, Kontaktperson in ${t.city}` : t.name;
-    return `<button type="button" class="km-pin km-${t.kind} km-${t.group.id}${t.home ? ' km-home' : ''}"
+    return `<button type="button" class="km-pin km-${t.kind} km-${t.group.id}"
       data-map-select="${esc(t.id)}" style="--x:${x / 5.1}%;--y:${y / 5.74}%" ${press(t.id, selected)}
-      aria-label="${esc(label)}" title="${esc(label)}">${glyph(t.kind === 'contact' ? 'person' : t.home ? 'star' : 'pin')}</button>`;
+      aria-label="${esc(label)}" title="${esc(label)}">${glyph(t.kind === 'contact' ? 'person' : 'pin')}</button>`;
   }
 
   function promotionBadge(g) {
@@ -134,14 +149,14 @@
     const mark = g.logo ? `<image href="${esc(g.logo)}" x="-26" y="-19" width="52" height="38"/>`
       : '<path class="km-badge-placeholder" d="M-12 -9H12V9H-12Z M-9 5l5-5 4 4 4-6 5 7 M5-5h1"/>';
     return `<g class="km-badge km-${g.id}" transform="translate(${x} ${y})" aria-hidden="true">
-      <rect x="-29" y="-22" width="58" height="44" rx="8"/>${mark}</g>`;
+      ${mark}</g>`;
   }
 
   K.views.map = {
     title: 'Map', icon: 'map',
     render(m, st) {
       const selected = targets.has(st.mapSelection) ? st.mapSelection : 'de';
-      const flags = groups.map(g => `<button type="button" class="btn sm km-${g.id}" data-map-select="${g.id}" ${press(g.id, selected)}><span class="km-swatch" aria-hidden="true"></span>${esc(g.name)}</button>`).join('');
+      const flags = groups.map(g => `<button type="button" class="btn sm km-${g.id}" data-map-select="${g.id}" ${press(g.id, selected)}>${open(g) ? '<span class="km-swatch" aria-hidden="true"></span>' : glyph('lock')}${esc(g.name)}<small>${areaStatus(g)}</small></button>`).join('');
       return `<div id="km-page" class="km-page">
         <nav class="km-countries" aria-label="Länder">
           <button type="button" class="btn tonal km-country-active" data-map-select="de" ${press('de', selected)}>${icon('public')}Deutschland</button>
@@ -154,13 +169,16 @@
               <div class="km-legend" aria-label="Gebiete">${flags}</div>
               <div class="km-canvas">
                 <svg viewBox="0 0 510 574" aria-label="Drei Wrestling-Gebiete in Deutschland" role="group">
+                  <defs><pattern id="km-locked-hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <rect class="km-hatch-ground" width="9" height="9"/><path class="km-hatch-stroke" d="M0 0V9"/>
+                  </pattern></defs>
                   ${groups.map(g => `<path class="km-region km-${g.id}${open(g) ? '' : ' km-region-locked'}" d="${paths[g.id]}" fill-rule="evenodd"
                     data-map-select="${g.id}" role="button" tabindex="0" aria-label="${esc(g.name)}: ${areaStatus(g)}" ${press(g.id, selected)}><title>${esc(g.name)}: ${areaStatus(g)}</title></path>`).join('')}
                   ${groups.map(promotionBadge).join('')}
                 </svg>
                 ${markers.map(t => marker(t, selected)).join('')}
               </div>
-              <p class="hint km-hint">Stern: Heimatstadt · Pin: Stadt · Person: Kontakt</p>
+              <p class="hint km-hint">Pin: Stadt · Person: Kontakt · Schraffiert: gesperrt</p>
             </div>
           </section>
           <aside class="card km-detail" aria-labelledby="km-selection" aria-live="polite">${details(selected)}</aside>
