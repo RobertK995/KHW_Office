@@ -81,37 +81,6 @@ window.KHW = window.KHW || {};
   /* ───────────── Ansichten ───────────── */
   const V = {};
 
-  V.office = {
-    title: 'Büro', icon: 'home',
-    render(m) {
-      const f = m.finance, cur = m.show(m.currentShow), last = f.last;
-      const kpi = (label, value, sub, ic) => `<div class="kpi">${icon(ic)}<div><small>${esc(label)}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`;
-      const champs = m.titles.map(t => `<li><small>${esc(t.name)}</small><b>${t.holder ? wlList(t.holder.replace(/\s*&\s*/g, ', ')) || esc(t.holder) : '<i>vakant</i>'}</b></li>`).join('');
-      const changes = m.statusChanges.length
-        ? `<ul class="plain">${m.statusChanges.map(c => `<li>${icon(c.up ? 'arrow_upward' : 'arrow_downward')} ${wl(c.name)} ${tier(c.from)} → ${tier(c.to)}</li>`).join('')}</ul>`
-        : empty('Alle Einstufungen passen zur Rangliste.');
-      return `
-        <div class="kpis">
-          ${kpi('Kontostand', eur(f.balance), (f.entries && f.entries.length ? `zuletzt: ${esc(f.entries[f.entries.length - 1].text)}` : ''), 'account_balance')}
-          ${kpi('Sterne', fmt(m.staff.stars, 2), `letzte Show: ${fmt(f.stars.lastShow, 1)}`, 'star')}
-          ${kpi('Skillpunkte', fmt(m.skillPoints, 1), '', 'psychology')}
-          ${kpi('Follower', fmt(f.followers), `${f.followerDelta >= 0 ? '+' : ''}${fmt(f.followerDelta)} zuletzt`, 'groups')}
-          ${kpi('Nächste Show', cur ? showTitle(cur) : '–', cur ? showSub(cur) : '', 'event')}
-        </div>
-        <div class="grid g-2-1">
-          <div>
-            ${card(cur ? `Aktuelle Card: ${showTitle(cur)}` : 'Aktuelle Card', cur ? matchTable(cur) : empty('Keine Show gefunden.'), { icon: 'stadium', aside: cur ? `<a class="btn text" href="#shows">Alle Shows</a>` : '' })}
-            ${card('Vorschau-Fakten', cur ? hypeBlock(cur) : '', { icon: 'campaign' })}
-          </div>
-          <div>
-            ${card('Champions', `<ul class="champs">${champs}</ul>`, { icon: 'emoji_events' })}
-            ${card('Letzte Abrechnung', kv([['Ort', last.venue + (last.ppv ? ' (PPV)' : '')], ['Zuschauer', `${fmt(last.visitors)}${last.capacity ? ' / ' + fmt(last.capacity) : ''}`], ['Gesamtgewinn', signed(last.total), true]]), { icon: 'payments', aside: '<a class="btn text" href="#finance">Details</a>' })}
-            ${card('Anstehende Auf- und Abstiege', changes, { icon: 'swap_vert' })}
-          </div>
-        </div>`;
-    },
-  };
-
   const FIELDS = [['contractEnd', 'Vertragsende'], ['titles', 'Titel'], ['tagTeam', 'Teams'], ['stable', 'Stable'], ['storyline', 'Storyline'], ['injury', 'Verletzungsstatus'], ['gimmick', 'Gimmick'], ['notes', 'Besonderheiten']];
   const fieldVal = (w, k) => Array.isArray(w[k]) ? w[k].join(', ') : (w[k] || '');
   /**
@@ -582,21 +551,6 @@ window.KHW = window.KHW || {};
     },
   };
 
-  V.interaction = {
-    title: 'Interaktionen', icon: 'forum',
-    render(m) {
-      const i = m.interaction;
-      return `<div class="grid g-2-1"><div>
-          ${card(i.channel || 'Gespräch', thread(i.turns), { icon: 'mail' })}
-          ${card('Fertigkeiten', skillList(i.skills), { icon: 'casino', aside: chip('Skillpunkte ' + fmt(m.skillPoints, 1), 'accent') })}
-        </div><div>
-          ${card('Einstellungen', kv([['Wirkt auf', i.metric], ['Aspekt eingesetzt', i.aspect ? 'ja' : 'nein']]), { icon: 'tune' })}
-          ${i.story ? card('Laufende Story', `<p>${nl(i.story)}</p>`, { icon: 'auto_stories' }) : ''}
-          ${card('Kontakte', i.contacts.length ? `<ul class="plain">${i.contacts.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : empty('Keine Kontakte.'), { icon: 'contacts' })}
-        </div></div>`;
-    },
-  };
-
   V.bar = {
     title: 'HK Casino Bar', icon: 'local_bar',
     render(m) {
@@ -785,9 +739,9 @@ window.KHW = window.KHW || {};
 
   // Storylines: eigene Datei storylines.js (Quelle für Card, Weeklie Roster und Vorschläge)
 
-  // Büro und Talentboard sind ausgeblendet (hidden), bleiben aber im Code.
-  V.office.hidden = true; V.talents.hidden = true;
-  K.NAV = [['Liga', ['office', 'shows']], ['Kader', ['weeklies', 'roster', 'ranking', 'titles', 'stories']], ['Geschäft', ['finance', 'map', 'staff', 'storage', 'contract', 'talents']], ['Story', ['interaction', 'bar']]];
+  // Talentboard bleibt ausgeblendet.
+  V.talents.hidden = true;
+  K.NAV = [['Liga', ['shows']], ['Kader', ['weeklies', 'roster', 'ranking', 'titles', 'stories']], ['Geschäft', ['finance', 'map', 'staff', 'storage', 'contract', 'talents']], ['Story', ['bar']]];
   K.views = V;
   K.renderView = (id, m, st) => { M = m; return V[id].render(m, st); };
   // Bausteine für Ansichten in eigenen Dateien (z. B. contract.js). wl() braucht das Modell von renderView.

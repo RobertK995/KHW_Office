@@ -9,7 +9,7 @@
   function banner(text) { const b = $('#banner'); b.textContent = text; b.hidden = !text; }
 
   const isAdmin = () => !!(K.admin && K.admin.on);
-  // Ausgeblendete Seiten (hidden: Büro, Talentboard) bleiben im Code, sind aber nicht erreichbar.
+  // Ausgeblendete Seiten bleiben im Code, sind aber nicht erreichbar.
   const allowed = id => K.views[id] && !K.views[id].hidden && (!K.views[id].adminOnly || isAdmin());
   const HOME = 'shows';   // Startseite (Card)
 
@@ -48,7 +48,6 @@
   };
 
   const SUBS = {
-    office: 'Kennzahlen, aktuelle Card und Champions auf einen Blick',
     shows: 'Alle Shows mit ihrer Card, rechts der Kalender',
     weeklies: 'Der Kader je Show, Face und Heel gegenübergestellt',
     roster: 'Alle Wrestler aus der Datenbank',
@@ -63,7 +62,6 @@
     contract: 'Einen Arbeitsvertrag zwischen KHW und einem Wrestler aufsetzen',
     talents: 'Neue Talente suchen und vormerken',
     stories: 'Laufende und vergangene Storylines beider Shows',
-    interaction: 'Mails und Schicksals-Szenen mit der Spielleitung',
     bar: 'Gespräche an der Bar des HK Casino',
     notes: 'Gemeinsame Notizen für beide Spieler',
     rivals: 'Alle Rivalen-Aktionen nach Kategorie, mit Suche und Filtern',

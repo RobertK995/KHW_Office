@@ -1,4 +1,4 @@
-// KHW Manager – Postfach: News, Mails und Termine (ersetzt Interaktionen und HK Casino Bar).
+// KHW Manager – Postfach: News, Mails und Termine.
 //
 // Ablauf
 //   • Nach „Show beenden“ entstehen 0–4 Einträge (Mails bevorzugt, nach PPVs öfter Termine; Regelwerk → Postfach).
@@ -318,8 +318,7 @@ window.KHW = window.KHW || {};
     };
   }
   K.views.news = page('news'); K.views.mails = page('mail'); K.views.meets = page('meet');
-  // Navigation: eigener Bereich über den Notizen; Interaktionen und HK Casino Bar sind ersetzt (bleiben im Code)
-  if (K.views.interaction) K.views.interaction.hidden = true;
+  // Postfach steht über den Notizen; die alte HK Casino Bar bleibt ausgeblendet.
   if (K.views.bar) K.views.bar.hidden = true;
   const ablage = K.NAV.findIndex(g => g[0] === 'Ablage');
   K.NAV.splice(ablage < 0 ? K.NAV.length : ablage, 0, ['Postfach', ['news', 'mails', 'meets']]);

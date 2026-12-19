@@ -224,7 +224,7 @@ KHW Manager/
 | `rules/config.js` | Regelwerk `K.conf` mit allen `DEFAULTS` |
 | `rules/contract.js` | Vertragsregeln: Angebot, Würfe, Verhandlungsausgang, Abschluss. Reine Rechenfunktionen. |
 | `rules/show.js` | Show-Regeln: Sterne, Wette, Abrechnung (Tickets, Streams, Merch, Sponsoring), Follower, ELO, Titelwechsel |
-| `hype.js` | Vorschau-Fakten zu Shows (nur auf der ausgeblendeten Büro-Seite) |
+| `hype.js` | Vorschau-Fakten zu Shows in der Card |
 | `model.js` | **`K.buildModel(daten)`**: baut aus Startstand, Spielstand und Regelwerk das Modell. Kalender und Jahre, Kader, Verträge, Teams, Titel, Ranking samt Status-Stufen, Shows, Finanzen, Lager, Storylines. |
 | `main.js` | Start, Navigation, Routing (`#seite`), Rendern, Suche, Seitenleiste (Wrestler- und Team-Panel), `K.rebuild`, `K.onRemoteChange`, `K.toast` |
  

@@ -63,7 +63,8 @@ window.KHW = window.KHW || {};
     m.storage = buildStorage(S.Lager);
     m.contract = buildContract(S.Vertrag);
     m.talents = buildTalents(S.Talentboard);
-    m.interaction = buildInteraction(S.Interaktionen);
+    // Postfach-Fertigkeiten stammen weiter aus dem bisherigen Tabellenblatt.
+    m.interaction = { skills: skillRows(S.Interaktionen, 4, 13, C('K'), C('L'), C('M'), C('O'), C('Q')) };
     m.bar = buildBar(S['HK Casino Bar']);
     m.skillPoints = (S.Interaktionen.n('M14') || 0) + ((K.store && K.store.state.game.skillPoints) || 0);   // + Belohnungen im Klickdummy
     if (K.mapRules && K.store) m.skillPoints -= K.mapRules.attempts(K.store.state).reduce((sum, a) => sum + a.skill, 0);
@@ -845,24 +846,6 @@ window.KHW = window.KHW || {};
     for (let r = 7; r <= 10; r++) { const x = row(r); if (x.name) t.list.push(x); }
     for (let r = 13; r <= sh.rows; r++) { const x = row(r); if (x.name) t.booked.push(x); }
     return t;
-  }
-
-  /* ───────────── Interaktionen ───────────── */
-  function buildInteraction(sh) {
-    const turns = [];
-    const add = (who, a) => { const t = sh.d(a).trim(); if (t) turns.push({ who, text: t }); };
-    add('gm', 'C4');
-    [['C20', 'E20', 'G20', 'I20'], ['C24', 'E24', 'G24', 'I24'], ['C28', 'E28', 'G28', 'I28']]
-      .forEach(row => row.forEach((a, i) => add(i % 2 ? 'gm' : 'me', a)));
-    const bond = sh.n('C48');
-    return {
-      metric: sh.d('A8').trim(), aspect: sh.b('A13'), skills: skillRows(sh, 4, 13, C('K'), C('L'), C('M'), C('O'), C('Q')),
-      contacts: String(sh.note('L15') || '').split('\n').map(s => s.trim()).filter(Boolean), channel: sh.d('L15').trim(),
-      story: sh.d('L20').trim(), turns,
-      dice: { message: sh.n('A50'), fate: sh.n('A51'), value: sh.n('A53') },
-      event: { kind: sh.d('B50').trim(), from: sh.d('C50').trim(), topic: sh.d('E50').trim(), reward: sh.d('G50').trim(), topic2: sh.d('E51').trim(), reward2: sh.d('G51').trim() },
-      person: { name: sh.d('C51').trim(), bond, bondLabel: K.bondLabel(bond), gimmick: sh.d('E49').trim(), personal: sh.d('G49').trim() },
-    };
   }
 
   /* ───────────── HK Casino Bar ───────────── */
