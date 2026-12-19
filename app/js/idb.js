@@ -394,7 +394,7 @@ window.KHW = window.KHW || {};
     { id: 'staff.advantageRare', area: 'Mitarbeiter', label: 'Vorteile (selten)', hint: 'Was ein seltener Mitarbeiter produziert (bisher FS!G)', active: true, guess: /^mitarbeiter:\s*vorteile\s*\(selten\)/i },
     { id: 'staff.firstName', area: 'Mitarbeiter', label: 'Vornamen', hint: 'Für den Namen neuer Bewerber (bisher IDB!L12)', active: true, guess: /^mitarbeiter:\s*vornamen/i },
     { id: 'map.names', area: 'Map', label: 'Kontaktnamen', hint: 'Orts-ID vor dem | stehen lassen; danach den Namen pflegen.', active: true, guess: /^map:\s*kontaktnamen$/i },
-    { id: 'map.surprise', area: 'Map', label: 'Überraschungsmails', hint: 'Texte für die Überraschungsmail ohne Gebietsfreischaltung.', active: true, guess: /^map:\s*überraschungsmails$/i },
+    { id: 'map.surprise', area: 'Map', label: 'Überraschungsmails', hint: 'Ideen für die KI: Beim ersten Öffnen formuliert sie daraus eine Überraschungsmail ohne Gebietsfreischaltung.', active: true, guess: /^map:\s*überraschungsmails$/i },
     { id: 'staff.lastName', area: 'Mitarbeiter', label: 'Nachnamen', hint: 'Für den Namen neuer Bewerber (bisher IDB!L13)', active: true, guess: /^mitarbeiter:\s*nachnamen/i },
     { id: 'injury.reason', area: 'Verletzungen', label: 'Grund der Verletzung', hint: 'Ein Eintrag, wenn sich ein Wrestler verletzt (Interaktionen oder „Verletzung eintragen“)', active: true, guess: /^verletzung/i },
     // Postfach: allgemeine Zutaten. Wer was anspricht, legen die Kombinationen fest (siehe COMBO unten).

@@ -15,6 +15,7 @@
   const unlocked = (state, group) => group.startOpen || forGroup(state, group.id).some(a => a.outcome === 'success');
   const outcome = (v, isLast, roll) => isLast || roll < v.success ? 'success' : roll < v.success + v.surprise ? 'surprise' : 'failure';
   const notices = state => attempts(state).filter(a => a.mail && !a.mailDeleted).map(a => a.mail);
+  const findNotice = (state, id) => notices(state).find(mail => mail.id === id);
   const contactName = (id, fallback) => {
     const names = K.idbApi && K.idbApi.slotEntries('map.names') || [];
     const key = id.toLowerCase();
@@ -34,12 +35,12 @@
     const rec = { contact: id, contactName: name, cost, skill: c.skillCost, outcome: result, show: model.currentShow };
     if (result !== 'failure') {
       const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model);
-      const text = result === 'success' ? `Eure Anfrage war erfolgreich. Das Gebiet ${group.name} ist jetzt freigeschaltet.`
-        : drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';
+      const idea = drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';
       rec.mail = { id: 'map-' + group.id + '-' + id, kind: 'mail', origin: 'map', status: 'done',
         created: model.curWeek, createdText: K.weekText(model.curWeek, model.curYear), who: name,
         title: result === 'success' ? `${group.name}: Gebiet freigeschaltet` : `${group.name}: Eine Überraschung`,
-        turns: [{ who: 'ki', text, at: Date.now() }] };
+        turns: result === 'success' ? [{ who: 'ki', text: `Eure Anfrage war erfolgreich. Das Gebiet ${group.name} ist jetzt freigeschaltet.`, at: Date.now() }] : [] };
+      if (result === 'surprise') Object.assign(rec.mail, { mapIdea: idea, mapRegion: group.name });
     }
     K.store.update(s => {
       s.map = Object.assign({}, s.map);
@@ -53,5 +54,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, unlocked, outcome, notices, contactName, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, unlocked, outcome, notices, findNotice, contactName, attempt, deleteNotice };
 })(window.KHW);

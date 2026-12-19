@@ -55,7 +55,7 @@ window.KHW = window.KHW || {};
       const cloudOff = K.cloud && K.cloud.on && !this.viaServer;
       if (!s.live || cloudOff || (!s.token && !this.viaServer)) {
         await new Promise(r => setTimeout(r, 700));
-        return simulate(messages);
+        return typeof opt.simulationText === 'string' ? opt.simulationText : simulate(messages);
       }
       if (this.viaServer) {
         const { data, error } = await K.cloud.client.functions.invoke('ki', {
