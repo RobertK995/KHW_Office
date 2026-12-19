@@ -57,6 +57,7 @@
     ranking: 'ELO-Ranglisten je Show',
     titles: 'Alle Titel und ihre aktuellen Träger',
     finance: 'Kontostand, letzte Abrechnung und Buchungen',
+    map: 'Gebiete, Städte und Kontakte auf der Karte',
     staff: 'Mitarbeiter einstellen, produzieren lassen und Vorteile lagern',
     storage: 'Inventar, Tresor und Ausbaustufen',
     contract: 'Einen Arbeitsvertrag zwischen KHW und einem Wrestler aufsetzen',

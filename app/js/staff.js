@@ -17,7 +17,7 @@ window.KHW = window.KHW || {};
   const icon = n => `<span class="ms">${n}</span>`;
   const H = 3600 * 1000;
   const CFG = () => K.conf.get('staff');
-  const AVATAR = seed => `https://xsgames.co/randomusers/avatar.php?g=pixel&seed=${encodeURIComponent(seed)}`;
+  const AVATAR = K.staffAvatarUrl = seed => `https://xsgames.co/randomusers/avatar.php?g=pixel&seed=${encodeURIComponent(seed)}`;
 
   /* ───────────── Stand je Platz ───────────── */
   /** Platz aus der Tabelle in die Form des Klickdummys bringen. */

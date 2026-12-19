@@ -1,0 +1,44 @@
+/* Deutschlandkarte: feste SVG-Ansicht und die vorhandenen Office-Karten/Buttons. */
+.km-page { display: grid; gap: 16px; }
+.km-countries, .km-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.km-countries .km-locked { width: 42px; justify-content: center; padding-inline: 0; color: var(--muted); opacity: .7; cursor: default; }
+.km-country-active { color: var(--accent); }
+.km-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .48fr); gap: 16px; align-items: start; }
+.km-layout > * { min-width: 0; }
+.km-canvas { position: relative; width: min(100%, 510px); aspect-ratio: 510 / 574; margin: 0 auto; user-select: none; }
+.km-canvas svg { display: block; width: 100%; height: 100%; }
+.km-khw { --km-color: var(--accent); }
+.km-wrestlution { --km-color: var(--purple); }
+.km-gwf { --km-color: var(--blue); }
+.km-region { fill: color-mix(in srgb, var(--km-color) 38%, var(--surface-2)); stroke: var(--km-color); stroke-width: 1.15; cursor: pointer; }
+.km-region:hover, .km-region:focus-visible, .km-region[aria-pressed=true] { fill: color-mix(in srgb, var(--km-color) 60%, var(--surface-2)); stroke-width: 2; }
+.km-badge { pointer-events: none; }
+.km-badge rect { fill: var(--surface-2); stroke: var(--km-color); stroke-width: 1.1; }
+.km-badge-placeholder { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.km-pin { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(20px, 5%, 26px); aspect-ratio: 1; padding: 0; border: 1px solid var(--km-color); border-radius: 50%; color: var(--text); background: var(--surface-2); cursor: pointer; }
+.km-pin svg, .km-locked svg { width: 16px; height: 16px; }
+.km-pin.km-contact { border-style: dashed; }
+.km-pin.km-home { color: var(--accent); }
+.km-pin:hover, .km-pin:focus-visible, .km-pin[aria-pressed=true] { z-index: 1; outline: 2px solid var(--km-color); outline-offset: 2px; }
+.km-legend { justify-content: center; }
+.km-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--km-color); }
+.km-legend [aria-pressed=true] { border-color: var(--km-color); }
+.km-hint { text-align: center; margin-top: 8px; }
+.km-detail .card-h small { display: block; margin-bottom: 4px; }
+.km-detail .card-h h3 { font: var(--display-w) 21px var(--display); }
+.km-detail-body { display: grid; gap: 13px; overflow-wrap: anywhere; }
+.km-detail-body > .chip { justify-self: start; }
+.km-detail-body .st-person { margin-bottom: 0; }
+.km-detail-body .km-contact { justify-self: start; opacity: .65; cursor: default; }
+.km-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; flex: none; border-radius: 14px; background: var(--surface-2); color: var(--muted); }
+.km-avatar img { position: absolute; inset: 0; }
+.km-facts { margin: 0; display: grid; gap: 6px; }
+.km-facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.km-facts dt { color: var(--muted); }
+.km-facts dd { margin: 0; }
+.km-detail-list h4 { margin: 0 0 6px; }
+.km-detail-list .actions { margin: 0; gap: 6px; }
+@media (max-width: 760px) {
+  .km-layout { grid-template-columns: minmax(0, 1fr); }
+  .km-atlas .card-b { padding-inline: 10px; }
+}

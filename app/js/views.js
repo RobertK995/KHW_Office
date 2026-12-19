@@ -787,7 +787,7 @@ window.KHW = window.KHW || {};
 
   // Büro und Talentboard sind ausgeblendet (hidden), bleiben aber im Code.
   V.office.hidden = true; V.talents.hidden = true;
-  K.NAV = [['Liga', ['office', 'shows']], ['Kader', ['weeklies', 'roster', 'ranking', 'titles', 'stories']], ['Geschäft', ['finance', 'staff', 'storage', 'contract', 'talents']], ['Story', ['interaction', 'bar']]];
+  K.NAV = [['Liga', ['office', 'shows']], ['Kader', ['weeklies', 'roster', 'ranking', 'titles', 'stories']], ['Geschäft', ['finance', 'map', 'staff', 'storage', 'contract', 'talents']], ['Story', ['interaction', 'bar']]];
   K.views = V;
   K.renderView = (id, m, st) => { M = m; return V[id].render(m, st); };
   // Bausteine für Ansichten in eigenen Dateien (z. B. contract.js). wl() braucht das Modell von renderView.
