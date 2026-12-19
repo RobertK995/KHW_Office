@@ -1,0 +1,21 @@
+/* IDB-Listenindex: Name und Verwendung auf einen Blick. */
+#idb-list-category { width: 100%; }
+#idb-list-results > li:has(> .idb-list-row) { padding: 0; }
+.idb-list-row { display: block; width: 100%; padding: 9px 12px; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: 12px; cursor: pointer; }
+.idb-list-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#idb-list-results { min-height: 0; }
+
+/* Listen-Zuordnung: erst Bereich auswählen, dann die gespeicherten Listen. */
+.idm-categories { margin: 12px 0; gap: 5px; }
+.idm-search { display: grid; gap: 5px; max-width: 470px; margin-bottom: 16px; }
+.idm-search span, .idm-hint { color: var(--muted); }
+.idm-hint { display: block; }
+.idm-results { display: grid; gap: 12px; }
+.idm-slot { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+.idm-slot > div { min-width: 0; }
+.idm-slot + .idm-slot { border-top: 1px solid var(--line); }
+.idm-combo-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 14px 0 6px; }
+.idm-combo { padding: 8px 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.idm-combo .combo-h b { min-width: 0; overflow-wrap: anywhere; }
+.idm-advanced { margin-top: 14px; }
+.idm-advanced summary { cursor: pointer; padding: 12px 20px; font-weight: 600; }

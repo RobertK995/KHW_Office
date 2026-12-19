@@ -328,18 +328,49 @@ window.KHW = window.KHW || {};
         <label>Angabe<select class="field" data-p="feld">${Object.keys(W_FIELDS).map(f => `<option value="${f}">${f}</option>`).join('')}</select></label></div>
       <div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>`;
   }
+  const listNeedle = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('de');
+  function listIndex(st, lists, selected) {
+    const categories = K.idbApi.listCategoryIndex();
+    const category = st.idbListCategory || '';
+    const words = listNeedle(st.idbListSearch).trim().split(/\s+/).filter(Boolean);
+    const rows = lists.map(l => ({ l, cats: categories.get(l.id) || ['Ohne Zuordnung'] })).filter(({ l, cats }) =>
+      (!category || cats.includes(category)) && words.every(word => listNeedle(l.name || 'Ohne Namen').includes(word)));
+    return {
+      count: `${rows.length} von ${lists.length} Listen`,
+      html: rows.map(({ l, cats }) => {
+        const active = selected === l.id, use = cats.join(' · ');
+        return `<li class="${active ? 'active' : ''}"><button type="button" class="idb-list-row" ${active ? 'aria-current="true"' : ''} data-idb="openList" data-id="${l.id}">
+          <b title="${esc(l.name || 'Ohne Namen')}">${esc(l.name || 'Ohne Namen')}</b>
+          <small title="${esc(use)}">${esc(use)} · ${l.entries.length} Einträge</small></button></li>`;
+      }).join('') || `<li class="none"><small>${lists.length ? 'Keine passenden Listen.' : 'Noch keine Listen.'}</small></li>`,
+    };
+  }
+  function refreshListIndex(st) {
+    const ul = $('#idb-list-results'), count = $('#idb-list-count');
+    if (!ul || !count) return;
+    const idx = listIndex(st, load().lists, st.idbList);
+    ul.innerHTML = idx.html;
+    count.textContent = idx.count;
+  }
+
   K.views.idb = {
     title: 'IDB-Editor', icon: 'database',
     render(m, st) {
       model = m;
       const d = load(), list = listOf(st), entry = entryOf(st, list);
       if (list) st.idbList = list.id;
-      const fn = FUNCS[st.idbFunc];
+      const fn = FUNCS[st.idbFunc], idx = listIndex(st, d.lists, list && list.id);
 
       const side = `<aside class="note-list">
           <button class="btn tonal" data-idb="newList">${icon('add')}Neue Liste</button>
-          <ul>${d.lists.map(l => `<li class="${list && l.id === list.id ? 'active' : ''}" data-idb="openList" data-id="${l.id}">
-            <b>${esc(l.name || 'Ohne Namen')}</b><small>${l.entries.length} Einträge</small></li>`).join('') || '<li class="none"><small>Noch keine Listen.</small></li>'}</ul>
+          <input id="idb-list-search" class="field" type="search" aria-label="Listen suchen" placeholder="Listen suchen …" value="${esc(st.idbListSearch || '')}">
+          <label><small>Verwendung</small>
+            <select id="idb-list-category" class="field" data-dd="native" aria-label="Listen nach Verwendung filtern">
+              <option value="">Alle Verwendungen</option>${idbCategoryOrder.map(c => `<option value="${esc(c)}"${st.idbListCategory === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}
+            </select>
+          </label>
+          <small id="idb-list-count" role="status">${idx.count}</small>
+          <ul id="idb-list-results" aria-label="IDB-Listen">${idx.html}</ul>
           <div class="idb-io">
             <button class="btn" data-idb="export">${icon('download')}Als Datei sichern</button>
             <label class="btn">${icon('upload')}Datei laden<input type="file" id="idb-file" accept=".json,application/json" hidden></label>
@@ -386,7 +417,7 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Verwendungen (Listen-Zuordnung) ─────────────
      Die App zieht nicht aus festen Listennamen, sondern aus Verwendungen („Slots“), z. B. contract.demands.
-     Welche Listen eine Verwendung speisen, wird im Admin-Modus im Knotendiagramm festgelegt (db.links). */
+     Welche Listen eine Verwendung speisen, wird im Admin-Modus in der Listen-Zuordnung festgelegt (db.links). */
   K.IDB_SLOTS = [
     { id: 'contract.demands', area: 'Vertrag', label: 'Forderungen', hint: 'Angebot 1 · je nach Einstufung 0–2 Einträge', active: true, guess: /^vertrag:\s*forderung/i },
     { id: 'contract.concessions', area: 'Vertrag', label: 'Zugeständnisse', hint: 'Angebot 2 · ein Eintrag', active: true, guess: /^vertrag:\s*zugest/i },
@@ -467,7 +498,44 @@ window.KHW = window.KHW || {};
     return gone.length;
   }
 
+  const postCategories = { mail: 'Mails', meet: 'Termine', news: 'News' };
+  const idbCategoryOrder = ['Mails', 'Termine', 'News', 'Mitarbeiter', 'Vertrag', 'Map', 'Verletzungen', 'Ohne Zuordnung'];
+  function slotCategories(slot) {
+    if (slot.combo) {
+      const combo = (load().combos || []).find(c => c.id === slot.combo);
+      return [postCategories[combo && combo.kind] || slot.area];
+    }
+    if (slot.id === 'interaction.tone') return ['Mails', 'Termine'];
+    if (slot.id === 'inbox.meet.place') return ['Termine'];
+    if (slot.id === 'map.surprise') return ['Mails', 'Map'];
+    return [slot.area];
+  }
+  // Verwendungen aus gespeicherten Zuordnungen, nicht aus Namenspräfixen.
+  // Listenverweise vererben die Kategorie auch an indirekt genutzte Listen.
+  function listCategoryIndex() {
+    const lists = load().lists, assigned = links();
+    const sets = new Map(lists.map(l => [l.id, new Set()]));
+    const listName = x => String(x || '').trim().toLowerCase();
+    const byName = new Map();
+    for (const l of lists) if (!byName.has(listName(l.name))) byName.set(listName(l.name), l.id);
+    const references = new Map(lists.map(l => [l.id, new Set(l.entries.flatMap(e =>
+      [...String(e.text || '').matchAll(/\{liste:name=([^};]+)/g)].map(m => byName.get(listName(m[1])))).filter(id => id !== undefined))]));
+    const queue = [];
+    for (const slot of K.idbSlots()) for (const id of assigned[slot.id] || []) {
+      for (const category of slotCategories(slot)) queue.push([id, category]);
+    }
+    for (let i = 0; i < queue.length; i++) {
+      const [id, category] = queue[i], found = sets.get(id);
+      if (!found || found.has(category)) continue;
+      found.add(category);
+      for (const ref of references.get(id) || []) queue.push([ref, category]);
+    }
+    return new Map([...sets].map(([id, found]) => [id, found.size ? [...found].sort((a, b) =>
+      idbCategoryOrder.indexOf(a) - idbCategoryOrder.indexOf(b)) : ['Ohne Zuordnung']]));
+  }
+
   K.idbApi = {
+    slotCategories, listCategoryIndex,
     reload() { db = null; },
     lists: () => load().lists,
     slotEntries(slot) { const ids = links()[slot] || []; return load().lists.filter(l => ids.includes(l.id)).flatMap(l => l.entries); },
@@ -526,7 +594,7 @@ window.KHW = window.KHW || {};
     const act = e.target.closest('[data-idb]');
     if (!act) return;
     const st = K.state, d = load(), list = listOf(st), entry = entryOf(st, list), what = act.dataset.idb;
-    if (what === 'newList') { const l = { id: id(), name: '', entries: [] }; d.lists.push(l); st.idbList = l.id; st.idbEntry = null; }
+    if (what === 'newList') { const l = { id: id(), name: '', entries: [] }; d.lists.push(l); st.idbList = l.id; st.idbEntry = null; st.idbQuery = ''; st.idbListSearch = ''; st.idbListCategory = ''; }
     else if (what === 'openList') { st.idbList = Number(act.dataset.id); st.idbEntry = null; st.idbQuery = ''; st.idbFunc = ''; }
     else if (what === 'delList') {
       if (!list) return;
@@ -575,6 +643,7 @@ window.KHW = window.KHW || {};
       a.download = 'khw-idb.json'; a.click(); URL.revokeObjectURL(a.href); return;
     }
     save(); K.render();
+    if (what === 'openList') { $('#idb-list-results li.active button')?.focus(); }
     if (what === 'newEntry') { const t = $('#idb-text'); if (t) t.focus(); }
     if (what === 'newList') { const t = $('#idb-list-name'); if (t) t.focus(); }
   });
@@ -582,13 +651,16 @@ window.KHW = window.KHW || {};
   document.addEventListener('input', e => {
     const st = K.state; if (!st) return;
     const t = e.target, list = listOf(st);
+    if (t.id === 'idb-list-search') {
+      st.idbListSearch = t.value; refreshListIndex(st); return;
+    }
     if (t.id === 'idb-text') {
       const en = entryOf(st, list); if (!en) return;
       en.text = t.value; save(); rememberCaret(); refreshPreview();
       const li = $('.idb-entries li.active span'); if (li) li.textContent = t.value || 'Leer';
     } else if (t.id === 'idb-list-name' && list) {
       list.name = t.value; save();
-      const b = $('.note-list li.active b'); if (b) b.textContent = t.value || 'Ohne Namen';
+      refreshListIndex(st);
     } else if (t.id === 'idb-query') {
       st.idbQuery = t.value; K.render();
       const q = $('#idb-query'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -598,6 +670,9 @@ window.KHW = window.KHW || {};
 
   document.addEventListener('change', e => {
     const st = K.state;
+    if (e.target.id === 'idb-list-category' && st) {
+      st.idbListCategory = e.target.value; refreshListIndex(st); return;
+    }
     if (e.target.id === 'idb-file' && e.target.files[0]) {
       const reader = new FileReader();
       reader.onload = () => {

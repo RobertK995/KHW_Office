@@ -245,7 +245,7 @@ KHW Manager/
 | `inbox.js` | Postfach: News, Mails, Termine. Erzeugt nach Show-Ende neue Einträge, baut die KI-Anfragen und deren Sperre, Würfe. |
 | `ai.js` | `K.ai.chat()`: KI-Anfrage über die Edge Function oder als Simulation. Der Schalter „live“ gilt je Gerät. |
 | `idb.js` | IDB-Editor (Admin), Variablen-Sprache `{wrestler:…}`, Verwendungen `K.IDB_SLOTS`, Ziehen `K.idbDrawSlot`, Postfach-Kombinationen |
-| `idbmap.js` | Listen-Zuordnung (Admin): Knotendiagramm Liste → Verwendung, Kombinationen |
+| `idbmap.js` | Listen-Zuordnung (Admin): nach Bereichen gruppierte Zuordnungen mit Suche; Postfach-Kombinationen und ihre Gewichte |
 | `rulebook.js` | Regelwerk (Admin): ein Reiter je Bereich von `K.conf` |
 | `protocol.js` | Protokoll (Admin): Änderungen der letzten 30 Tage, Rückgängig |
 | `admin.js` | Admin-Modus: Schalter im Profilmenü, Admin-Leiste (Datum springen, Werte korrigieren, KI, Stand sichern), Admin-Teil der Wrestler-Kartei |
