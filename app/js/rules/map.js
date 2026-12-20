@@ -27,7 +27,7 @@
     }
     return done;
   };
-  const unlocked = (state, group) => group.startOpen || successIn(state, group.id) ||
+  const unlocked = (state, group) => group.startOpen || !!state.map?.[group.id]?.questUnlock || successIn(state, group.id) ||
     (group.id === 'land-3-gebiet-3' && successBefore(state, 'land-3-gebiet-2', 3)) ||
     (group.id === 'land-6-gebiet-1' && successIn(state, 'land-6-gebiet-4'));
   // Keep the next country open for saves that completed an older layout.
@@ -45,6 +45,22 @@
       const groups = catalog.countryGroups(c.id);
       return groups.length > 0 && (groups.every(g => unlocked(state, g)) || legacyComplete(state, c.id));
     });
+  }
+  // A quest belongs to the territory mentioned in the original mail. A
+  // surprise stores no unlock itself, and completing it makes no new attempt.
+  const questAvailable = (state, group, id) => !unlocked(state, group) && countryOpen(state, group.country || 'de') &&
+    group.contacts.some(([contact]) => contact === id) &&
+    forGroup(state, group.id).some(a => a.contact === id && a.outcome === 'surprise');
+  function finishQuest(group, id) {
+    if (!questAvailable(K.store.state, group, id)) return false;
+    let done = false;
+    K.store.update(state => {
+      if (!questAvailable(state, group, id)) return;
+      const area = state.map[group.id];
+      state.map = { ...state.map, [group.id]: { ...area, questUnlock: { contact: id, at: Date.now() } } };
+      done = true;
+    });
+    return done;
   }
   const outcome = (v, isLast, roll) => isLast || roll < v.success ? 'success' : roll < v.success + v.surprise ? 'surprise' : 'failure';
   const notices = state => attempts(state).filter(a => a.mail && !a.mailDeleted).map(a => a.mail);
@@ -83,7 +99,7 @@
     }
     K.store.update(s => {
       s.map = Object.assign({}, s.map);
-      s.map[group.id] = { attempts: forGroup(s, group.id).concat(rec) };
+      s.map[group.id] = { ...s.map[group.id], attempts: forGroup(s, group.id).concat(rec) };
     });
     return rec;
   }
@@ -93,5 +109,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, outcome, notices, findNotice, quote, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, questAvailable, finishQuest, outcome, notices, findNotice, quote, attempt, deleteNotice };
 })(window.KHW);

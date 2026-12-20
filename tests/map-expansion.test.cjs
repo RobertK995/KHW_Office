@@ -222,3 +222,50 @@ test('France still offers a guaranteed contact if every new contact was tried un
   assert.equal(K.mapRules.attempt(west, moved, 'Test', model, K.mapRules.quote(west, moved)).outcome, 'success');
   assert.equal(K.mapRules.attempts(state).filter(a => a.contact === moved).length, 2);
 });
+
+test('a surprise keeps the area locked until the players confirm the task for that contact', () => {
+  const { K, state, model } = fixture(), rules = K.mapRules;
+  const g = K.mapCatalog.countryGroups('de').find(g => g.id === 'gwf');
+  const [id, other] = g.contacts.map(([key]) => key);
+  K.rand = () => 30;
+  K.idbDrawSlot = slot => { assert.equal(slot, 'map.surprise'); return { text: 'Original idea' }; };
+  assert.equal(rules.finishQuest(g, id), false);
+  const rec = rules.attempt(g, id, 'Andy Test', model, rules.quote(g, id));
+  assert.equal(rec.outcome, 'surprise');
+  assert.equal(rec.mail.mapIdea, 'Original idea');
+  assert.equal(rules.unlocked(state, g), false);
+  assert.equal(rules.countryOpen(state, 'land-2'), false);
+  assert.equal(rules.questAvailable(state, g, id), true);
+  assert.equal(rules.finishQuest(g, other), false);
+
+  const mailBefore = JSON.stringify(rules.notices(state));
+  const attemptsBefore = JSON.stringify(rules.attempts(state));
+  model.skillPoints = model.finance.balance = 0;
+  K.rand = () => { throw Error('A confirmed task must not roll again'); };
+  assert.equal(rules.finishQuest(g, id), true);
+  assert.equal(rules.finishQuest(g, id), false);
+  assert.equal(rules.questAvailable(state, g, id), false);
+  assert.equal(rules.unlocked(state, g), true);
+  assert.equal(rules.countryOpen(state, 'land-2'), true);
+  assert.equal(rules.unlocked(JSON.parse(JSON.stringify(state)), g), true);
+  assert.equal(JSON.stringify(rules.notices(state)), mailBefore);
+  assert.equal(JSON.stringify(rules.attempts(state)), attemptsBefore);
+});
+
+test('players can keep trying after a surprise and the last contact is still guaranteed', () => {
+  const { K, state, model } = fixture(), rules = K.mapRules;
+  const g = K.mapCatalog.countryGroups('de').find(g => g.id === 'gwf');
+  const [id, other, last] = g.contacts.map(([key]) => key);
+  K.idbDrawSlot = () => ({ text: 'Original idea' });
+  K.rand = () => 30;
+  assert.equal(rules.attempt(g, id, 'Andy Test', model, rules.quote(g, id)).outcome, 'surprise');
+  K.rand = () => 99;
+  assert.equal(rules.attempt(g, other, 'Other', model, rules.quote(g, other)).outcome, 'failure');
+  assert.equal(rules.questAvailable(state, g, other), false);
+  assert.equal(rules.attempt(g, last, 'Last', model, rules.quote(g, last)).outcome, 'success');
+  assert.equal(rules.finishQuest(g, id), false);
+  const locked = K.mapCatalog.countryGroups('land-3')[0];
+  const stray = locked.contacts[0][0];
+  state.map[locked.id] = { attempts:[{outcome:'surprise', contact:stray}] };
+  assert.equal(rules.finishQuest(locked, stray), false);
+});

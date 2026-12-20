@@ -181,17 +181,22 @@
         const initials = name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join('');
         const attempts = rules.contactHistory(K.store.state, g);
         const prior = attempts.find(a => a.contact === t.id);
-        const quote = rules.quote(g, t.id), blocked = !!prior || open(g);
+        const quest = rules.questAvailable(K.store.state, g, t.id);
+        const quote = rules.quote(g, t.id), blocked = !!prior || open(g) || quest;
         const price = prior || (blocked ? null : quote);
-        const result = prior ? ({ failure: 'Absage. Es wurde keine Mail verschickt.', surprise: 'Eine Überraschungsmail liegt im Postfach.', success: 'Das Gebiet wurde freigeschaltet.' }[prior.outcome]) : '';
-        const conditions = blocked ? (prior ? 'Dieser Kontakt wurde bereits genutzt.' : 'Das Gebiet ist bereits freigeschaltet.')
-          : 'Ein Versuch. Der angezeigte Preis fällt bei jedem Ergebnis an.';
+        const result = open(g) ? 'Das Gebiet ist bereits freigeschaltet.' : prior ?
+          ({ failure: 'Absage. Es wurde keine Mail verschickt.', surprise: 'Eine Überraschungsmail liegt im Postfach.', success: 'Das Gebiet wurde freigeschaltet.' }[prior.outcome]) : '';
+        const conditions = quest ? 'Die Aufgabe steht in der Überraschungsmail. Sobald ihr sie erfüllt habt, könnt ihr das Gebiet ohne weitere Kosten freischalten.'
+          : open(g) ? 'Das Gebiet ist bereits freigeschaltet.' : prior ? 'Dieser Kontakt wurde bereits genutzt.'
+            : 'Ein Versuch. Der angezeigte Preis fällt bei jedem Ergebnis an.';
+        const action = quest ? `<button type="button" class="btn primary km-contact" data-map-quest="${esc(t.id)}">${icon('lock_open')}Freischalten</button>`
+          : `<button type="button" class="btn primary km-contact" data-map-contact="${esc(t.id)}" data-cost="${quote.cost}" data-skill="${quote.skill}" ${blocked ? 'disabled' : ''}>${icon('mail')}Kontaktieren</button>`;
         body = `<div class="st-person"><div class="km-avatar">
           <span aria-hidden="true">${esc(initials)}</span><img src="${esc(logoOf(t.id, K.staffAvatarUrl('map-' + t.id)))}" alt="" referrerpolicy="no-referrer" onerror="this.hidden=true">
         </div><div><b>${esc(t.role)}</b><small>${esc(t.city)}</small></div></div>
           ${descriptionHTML(t.id, t.description)}
           ${price ? `<dl class="km-facts km-price">${fact(prior ? 'Gezahlt' : 'Preis', priceText(price))}</dl>` : ''}
-          <button type="button" class="btn primary km-contact" data-map-contact="${esc(t.id)}" data-cost="${quote.cost}" data-skill="${quote.skill}" ${blocked ? 'disabled' : ''}>${icon('mail')}Kontaktieren</button>
+          ${action}
           ${result ? `<p class="hint" role="status">${esc(result)}</p>` : ''}
           <dl class="km-facts">${fact('Bedingungen', conditions)}</dl>${back}`;
       }
@@ -299,7 +304,29 @@
     } finally { asking = false; }
   }
 
+  async function completeQuest(el) {
+    const t = targets.get(el.dataset.mapQuest);
+    if (asking || !K.model || t?.kind !== 'contact' || !rules.questAvailable(K.store.state, t.group, t.id)) return;
+    asking = true;
+    try {
+      const confirmed = await K.dialog.confirm({
+        title: `${groupName(t.group)} freischalten?`, icon: 'lock_open', ok: 'Freischalten',
+        text: 'Ist die Aufgabe aus der Überraschungsmail erfüllt? Das Gebiet wird für beide Spieler freigeschaltet. Es fallen keine weiteren Kosten an.',
+      });
+      if (!confirmed || !K.model) return;
+      const next = countries[countries.findIndex(c => c.id === (t.group.country || 'de')) + 1];
+      const nextWasOpen = next && countryOpen(next.id);
+      if (!rules.finishQuest(t.group, t.id)) { K.rebuild(); K.toast('Dieses Gebiet kann nicht mehr über diesen Kontakt freigeschaltet werden.'); return; }
+      K.rebuild();
+      K.toast(next && !nextWasOpen && countryOpen(next.id)
+        ? `${groupName(t.group)} freigeschaltet. ${displayName(next.id, next.name)} ist jetzt verfügbar.`
+        : `${groupName(t.group)} freigeschaltet.`);
+    } finally { asking = false; }
+  }
+
   document.addEventListener('click', e => {
+    const quest = e.target.closest('#km-page [data-map-quest]');
+    if (quest) { completeQuest(quest); return; }
     const request = e.target.closest('#km-page [data-map-contact]');
     if (request) { contact(request); return; }
     const tab = e.target.closest('#km-page [data-map-country]');
