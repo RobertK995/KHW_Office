@@ -236,7 +236,7 @@ window.KHW = window.KHW || {};
   const chatAva = name => K.skin && K.skin('chat') ? `<span class="chat-ava" style="--h:${K.skinHash(name) % 360}">${esc(String(name || '?').replace(/[^A-Za-zÄÖÜäöü ]/g, '').split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase() || '?')}</span>` : '';
   function itemRow(it, sel, read) {
     const state = it.pending ? '<span class="chip outline ib-busy">schreibt …</span>' : !read.has(it.id) ? '<span class="chip accent">neu</span>' : it.status === 'done' ? '<span class="chip outline">abgeschlossen</span>' : '';
-    const sub = [it.createdText, it.kind === 'news' ? it.source : it.origin === 'own' ? 'von euch' : ''].filter(Boolean).join(' · ');
+    const sub = [it.createdText, it.kind === 'news' ? it.source : it.origin === 'own' ? 'von euch' : it.origin === 'map' ? it.who : ''].filter(Boolean).join(' · ');
     return `<li class="${sel ? 'active' : ''} ${read.has(it.id) ? '' : 'unread'}" data-ib="open" data-id="${esc(it.id)}">${it.kind === 'mail' ? chatAva(it.who) : ''}<div><b>${esc(it.title)}</b><small>${esc(sub)}</small></div>${state}
       <button class="btn icon ib-del" data-ib="del" data-id="${esc(it.id)}" title="Löschen">${icon('delete')}</button></li>`;
   }
@@ -267,7 +267,8 @@ window.KHW = window.KHW || {};
       const mem = (K.store.state.memory || {})[p] || [];
       return `<div><small>${esc(p)}</small>${mem.length ? `<ul>${mem.map((x, i) => `<li>${esc(x.text)} <button class="btn icon" data-ib="forget" data-name="${esc(p)}" data-i="${i}" title="Vergessen">${icon('close')}</button></li>`).join('')}</ul>` : '<em class="muted">noch nichts</em>'}</div>`;
     }).join('')}</div>` : '';
-    const meta = [it.createdText, it.kind === 'mail' ? (it.origin === 'own' ? `an ${it.who}` : it.whoNote) : it.kind === 'meet' ? `${it.place}${it.whoNote && it.whoNote !== it.who ? ' · ' + it.whoNote : ''}` : it.source].filter(Boolean).join(' · ');
+    const from = it.origin === 'map' && it.who ? `Von: ${it.who}` : it.whoNote;
+    const meta = [it.createdText, it.kind === 'mail' ? (it.origin === 'own' ? `an ${it.who}` : from) : it.kind === 'meet' ? `${it.place}${it.whoNote && it.whoNote !== it.who ? ' · ' + it.whoNote : ''}` : it.source].filter(Boolean).join(' · ');
     const chatHead = it.kind === 'mail' && K.skin && K.skin('chat');
     return `<section class="card ib-detail"><header class="card-h"><div class="${chatHead ? 'chat-head' : ''}">${chatHead ? chatAva(it.who) : ''}<div><h3>${chatHead ? '' : icon(LABEL[it.kind][1])}${esc(it.title)}</h3><small>${chatHead ? '<i class="chat-online"></i>online · ' : ''}${esc(meta)}</small></div></div>
         <span class="ib-actions">${it.kind !== 'news' && it.origin !== 'map' ? `<button class="btn text" data-ib="${it.status === 'done' ? 'reopen' : 'done'}" data-id="${esc(it.id)}">${icon(it.status === 'done' ? 'undo' : 'task_alt')}${it.status === 'done' ? 'Wieder öffnen' : 'Abschließen'}</button>` : ''}
