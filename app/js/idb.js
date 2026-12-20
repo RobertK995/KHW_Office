@@ -57,7 +57,10 @@ window.KHW = window.KHW || {};
     if (K.onRemoteChange) K.onRemoteChange();
   });
   const id = () => db.nextId++;
-  const listOf = st => load().lists.find(l => l.id === st.idbList) || load().lists[0] || null;
+  const listLabel = l => l.name || 'Ohne Namen';
+  const listCollator = new Intl.Collator('de', { sensitivity: 'base' });
+  const sortLists = lists => [...lists].sort((a, b) => listCollator.compare(listLabel(a), listLabel(b)) || a.id - b.id);
+  const listOf = st => load().lists.find(l => l.id === st.idbList) || sortLists(load().lists)[0] || null;
   const entryOf = (st, list) => list ? list.entries.find(e => e.id === st.idbEntry) || null : null;
 
   /* ───────────── Variablen ─────────────
@@ -333,7 +336,7 @@ window.KHW = window.KHW || {};
     const categories = K.idbApi.listCategoryIndex();
     const category = st.idbListCategory || '';
     const words = listNeedle(st.idbListSearch).trim().split(/\s+/).filter(Boolean);
-    const rows = lists.map(l => ({ l, cats: categories.get(l.id) || ['Ohne Zuordnung'] })).filter(({ l, cats }) =>
+    const rows = sortLists(lists).map(l => ({ l, cats: categories.get(l.id) || ['Ohne Zuordnung'] })).filter(({ l, cats }) =>
       (!category || cats.includes(category)) && words.every(word => listNeedle(l.name || 'Ohne Namen').includes(word)));
     return {
       count: `${rows.length} von ${lists.length} Listen`,
@@ -535,7 +538,7 @@ window.KHW = window.KHW || {};
   }
 
   K.idbApi = {
-    slotCategories, listCategoryIndex,
+    slotCategories, listCategoryIndex, sortLists,
     reload() { db = null; },
     lists: () => load().lists,
     slotEntries(slot) { const ids = links()[slot] || []; return load().lists.filter(l => ids.includes(l.id)).flatMap(l => l.entries); },

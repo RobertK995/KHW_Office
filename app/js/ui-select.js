@@ -17,7 +17,12 @@ window.KHW = window.KHW || {};
     menu = document.createElement('div');
     menu.className = 'dd-menu';
     menu.setAttribute('role', 'listbox');
-    menu.innerHTML = list.length ? list.map((x, i) => `<div class="dd-item ${x.value === current ? 'on' : ''}" role="option" data-i="${i}">
+    if (anchor._suggestOptions) {
+      menu.id = 'dd-dialog-options';
+      anchor.setAttribute('aria-controls', menu.id);
+      anchor.setAttribute('aria-expanded', 'true');
+    }
+    menu.innerHTML = list.length ? list.map((x, i) => `<div class="dd-item ${x.value === current ? 'on' : ''}" role="option" ${anchor._suggestOptions ? `id="dd-dialog-option-${i}" aria-selected="${x.value === current}"` : ''} data-i="${i}">
         <span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.value === current ? '<span class="ms sm">check</span>' : ''}</div>`).join('')
       : '<div class="dd-empty">Keine Treffer</div>';
     document.body.appendChild(menu);
@@ -39,6 +44,10 @@ window.KHW = window.KHW || {};
     if (!menu) return;
     menu.querySelectorAll('.dd-item').forEach((el, i) => el.classList.toggle('hover', i === active));
     const el = menu.querySelector('.dd-item.hover');
+    if (owner?.anchor._suggestOptions) {
+      if (el) owner.anchor.setAttribute('aria-activedescendant', el.id);
+      else owner.anchor.removeAttribute('aria-activedescendant');
+    }
     // Nur die Liste selbst scrollen (scrollIntoView würde auch die Seite bewegen und die Liste damit schließen).
     if (el && scroll) {
       if (el.offsetTop < menu.scrollTop) menu.scrollTop = el.offsetTop - 6;
@@ -46,7 +55,15 @@ window.KHW = window.KHW || {};
     }
   }
   function close() {
-    if (owner) owner.anchor.classList.remove('dd-open');
+    if (owner) {
+      const field = owner.anchor;
+      field.classList.remove('dd-open');
+      if (field._suggestOptions) {
+        field.setAttribute('aria-expanded', 'false');
+        field.removeAttribute('aria-activedescendant');
+        field.removeAttribute('aria-controls');
+      }
+    }
     if (menu) menu.remove();
     menu = null; owner = null; items = []; active = -1;
   }
@@ -101,7 +118,21 @@ window.KHW = window.KHW || {};
   // rank: kleinere Zahl = weiter oben (z. B. Wrestler der betroffenen Show zuerst).
   // Mit data-suggest-multi dürfen mehrere Namen mit Komma stehen; ergänzt wird immer der Name nach dem letzten Komma.
   K.suggest = K.suggest || {};
+  const searchKey = s => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('de').replace(/ß/g, 'ss');
   function suggestFor(input) {
+    if (input._suggestOptions) {
+      const choice = input._suggestChoice;
+      const words = choice ? [] : searchKey(input.value).trim().split(/\s+/).filter(Boolean);
+      const hits = input._suggestOptions.filter(x => words.every(word => searchKey(x.label).includes(word)));
+      open(input, hits, x => {
+        input._suggestChoice = x;
+        input.value = x.label;
+        input._picking = true;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input._picking = false;
+      }, choice?.value);
+      return;
+    }
     const src = K.suggest[input.dataset.suggest];
     if (!src) return;
     const multi = 'suggestMulti' in input.dataset;
@@ -131,6 +162,7 @@ window.KHW = window.KHW || {};
     if ('suggestMulti' in t.dataset) t.setSelectionRange(t.value.length, t.value.length); else t.select();
     suggestFor(t);
   });
+  document.addEventListener('click', e => { if (e.target._suggestOptions && owner?.anchor !== e.target) suggestFor(e.target); });
   document.addEventListener('focusout', e => { if (owner && owner.anchor === e.target) setTimeout(() => { if (owner && owner.anchor === e.target) close(); }, 0); });
 
   /* ───────────── Tastatur ───────────── */
@@ -140,6 +172,7 @@ window.KHW = window.KHW || {};
     if (!isDd && !isSug) return;
     if (!menu || owner.anchor !== t) {
       if (isDd && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); openSelect(t); }
+      if (t._suggestOptions && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); suggestFor(t); }
       return;
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(items.length - 1, active + 1); mark(true); }

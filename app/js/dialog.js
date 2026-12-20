@@ -31,6 +31,11 @@ window.KHW = window.KHW || {};
             if (f.type === 'textarea') {   // mehrzeilig, z. B. eine Zeile je Punkt
               return `<label class="ro"><span>${esc(f.label)}</span><textarea class="field area" ${id} data-mf="${esc(f.id)}" rows="${f.rows || 6}" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea></label>` + (f.hint ? `<small class="hint">${esc(f.hint)}</small>` : '');
             }
+            if (f.type === 'search-select') {
+              return `<label class="ro"><span>${esc(f.label)}</span><input class="field" ${id} data-mf="${esc(f.id)}"
+                data-suggest="dialog-options" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                autocomplete="off" placeholder="${esc(f.placeholder || 'Suchen …')}"></label>`;
+            }
             const ctl = f.type === 'select'
               ? `<select class="field" ${id} data-mf="${esc(f.id)}">${f.options.map(x => { const [v, l] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(v)}" ${String(v) === String(f.value) ? 'selected' : ''}>${esc(l)}</option>`; }).join('')}</select>`
               : f.type === 'checkbox'
@@ -44,9 +49,14 @@ window.KHW = window.KHW || {};
           </div></div>`;
       document.body.appendChild(back);
       requestAnimationFrame(() => back.classList.add('show'));
-      const focusEl = back.querySelector('#modal-input') || back.querySelector('[data-modal=ok]');
-      focusEl.focus();
-      if (focusEl.select) focusEl.select();
+      const selects = [...back.querySelectorAll('[data-suggest="dialog-options"]')];
+      const okButton = back.querySelector('[data-modal=ok]');
+      const syncOk = () => { okButton.disabled = selects.some(el => !el._suggestChoice); };
+      selects.forEach(el => {
+        el._suggestOptions = o.fields.find(f => f.id === el.dataset.mf).options;
+        el.addEventListener('input', () => { if (!el._picking) el._suggestChoice = null; syncOk(); });
+      });
+      if (selects.length) syncOk();
 
       const finish = value => {
         if (!open || open.back !== back) return;
@@ -55,10 +65,13 @@ window.KHW = window.KHW || {};
         setTimeout(() => back.remove(), 160);
         resolve(value);
       };
-      const formValues = () => { const v = {}; back.querySelectorAll('[data-mf]').forEach(el => { v[el.dataset.mf] = el.type === 'checkbox' ? el.checked : el.value; }); return v; };
-      const ok = () => finish(kind === 'prompt' ? back.querySelector('#modal-input').value : kind === 'form' ? formValues() : true);
+      const formValues = () => { const v = {}; back.querySelectorAll('[data-mf]').forEach(el => { v[el.dataset.mf] = el.type === 'checkbox' ? el.checked : el._suggestOptions ? el._suggestChoice?.value : el.value; }); return v; };
+      const ok = () => { if (!okButton.disabled) finish(kind === 'prompt' ? back.querySelector('#modal-input').value : kind === 'form' ? formValues() : true); };
       const cancel = () => finish(kind === 'prompt' || kind === 'form' ? null : kind === 'alert');
       open = { back, finish: v => finish(v) };
+      const focusEl = back.querySelector('#modal-input') || okButton;
+      focusEl.focus();
+      if (focusEl.select) focusEl.select();
 
       back.addEventListener('mousedown', e => { if (e.target === back) cancel(); });
       back.addEventListener('click', e => {
@@ -73,12 +86,13 @@ window.KHW = window.KHW || {};
         if (b) b.dataset.modal === 'ok' ? ok() : cancel();
       });
       back.addEventListener('keydown', e => {
+        if (e.target._suggestOptions && e.target.classList.contains('dd-open') && ['Enter', 'Escape'].includes(e.key)) return;
         if (e.key === 'Escape') { e.preventDefault(); cancel(); }
         else if (e.key === 'Enter' && e.target.dataset && e.target.dataset.sw) { e.preventDefault(); e.target.click(); }
         else if (e.key === 'Enter' && e.target.tagName === 'TEXTAREA') { /* neue Zeile */ }
         else if (e.key === 'Enter' && !(e.target.tagName === 'BUTTON' && e.target.dataset.modal === 'cancel')) { e.preventDefault(); ok(); }
         else if (e.key === 'Tab') {   // Fokus bleibt im Fenster
-          const f = [...back.querySelectorAll('button, input, textarea')].filter(x => !x.classList.contains('dd-native') && x.offsetParent !== null);
+          const f = [...back.querySelectorAll('button, input, textarea')].filter(x => !x.disabled && !x.classList.contains('dd-native') && x.offsetParent !== null);
           const i = f.indexOf(document.activeElement);
           e.preventDefault();
           f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();

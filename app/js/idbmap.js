@@ -20,7 +20,7 @@ window.KHW = window.KHW || {};
       const categories = [...new Set(Object.values(types).concat(base.flatMap(categoryOf)))];
       const area = categories.includes(st.idbMapCategory) || st.idbMapCategory === 'all' ? st.idbMapCategory : categories[0];
       const q = st.idbMapQuery || '';
-      const linked = s => (links[s.id] || []).map(id => names.get(id)).filter(Boolean);
+      const linked = s => api().sortLists((links[s.id] || []).map(id => names.get(id)).filter(Boolean));
       const slotSearch = s => [s.label, s.hint, ...categoryOf(s), ...linked(s).map(label)];
       const slotRow = s => {
         const picked = linked(s);
@@ -61,28 +61,17 @@ window.KHW = window.KHW || {};
         '<button type="button" class="btn sm ' + (area === value ? 'tonal' : 'text') + '" data-idm-category="' + esc(value) + '" aria-pressed="' +
         (area === value) + '">' + esc(name) + '</button>').join('');
       const visible = (area === 'all' ? categories : [area]).map(renderArea).join('');
-      const unused = api().unusedLists(), removed = api().removedLists();
       return '<div id="idb-map-simple"><p class="hint">Wähle einen Bereich. Unter jeder Verwendung siehst du die Listen, aus denen sie zieht. ' +
         'Bei Postfach-Kombinationen bestimmt das Gewicht, wie oft sie verwendet werden.</p>' +
         '<div class="toolbar wrap idm-categories" aria-label="Verwendung filtern">' + buttons + '</div>' +
         '<label class="idm-search"><span>Zuordnungen durchsuchen</span><input type="search" class="field" id="idm-query" placeholder="Verwendung, Kombination oder Listenname" value="' + esc(q) + '"></label>' +
-        '<div class="idm-results">' + (visible || '<p class="empty">Keine passenden Zuordnungen.</p>') + '</div>' +
-        '<details class="card idm-advanced"' + (st.idbMapAdvanced ? ' open' : '') + '><summary>Listen verwalten</summary><div class="card-b">' +
-        '<div class="map-tidy">' + (unused.length ? '<button type="button" class="btn tonal sm" data-map-tidy>' + icon('cleaning_services') + unused.length +
-          ' unbenutzte ' + (unused.length === 1 ? 'Liste' : 'Listen') + ' entfernen</button>' : '<small class="muted">Alle Listen werden genutzt.</small>') +
-        (removed.length ? '<button type="button" class="btn text sm" data-map-restore>' + icon('restore') + removed.length + ' entfernte wiederherstellen</button>' : '') + '</div>' +
-        '<label class="ro"><span>Listenreihenfolge</span><select class="field" id="idm-order">' +
-        lists.map(l => '<option value="' + l.id + '"' + (String(l.id) === st.idbMapOrder ? ' selected' : '') + '>' + esc(label(l)) + '</option>').join('') +
-        '</select></label><div class="actions"><button type="button" class="btn text sm" data-idm-move="-1">Nach oben</button><button type="button" class="btn text sm" data-idm-move="1">Nach unten</button></div>' +
-        '</div></details></div>';
+        '<div class="idm-results">' + (visible || '<p class="empty">Keine passenden Zuordnungen.</p>') + '</div></div>';
     },
   };
   const group = K.NAV.find(g => g[0] === 'Admin');
   if (group) group[1].push('idbmap'); else K.NAV.push(['Admin', ['idbmap']]);
 
   const rerender = selector => {
-    const active = document.querySelector('#idb-map-simple .idm-advanced');
-    if (active) K.state.idbMapAdvanced = active.open;
     K.render();
     if (selector) document.querySelector(selector)?.focus({ preventScroll: true });
   };
@@ -98,14 +87,14 @@ window.KHW = window.KHW || {};
     const slot = K.idbSlots().find(s => s.id === slotId);
     if (!slot) return;
     const excluded = api().links()[slotId] || [];
-    const available = api().lists().filter(l => !excluded.includes(l.id)).slice().sort((a, b) => label(a).localeCompare(label(b), 'de'));
+    const available = api().sortLists(api().lists().filter(l => !excluded.includes(l.id)));
     if (!available.length) return;
     const pick = await K.dialog.form({ title: 'Liste zuordnen', text: slot.label, icon: 'link', ok: 'Zuordnen',
-      fields: [{ id: 'list', label: 'IDB-Liste', type: 'select', value: '', options: [['', 'Liste auswählen …'], ...available.map(l =>
-        [l.id, label(l) + ' · ' + l.entries.length + ' Einträge'])] }] });
+      fields: [{ id: 'list', label: 'IDB-Liste', type: 'search-select', placeholder: 'Nach Listenname suchen …',
+        options: available.map(l => ({ value: l.id, label: label(l), sub: l.entries.length + ' Einträge' })) }] });
     const id = Number(pick && pick.list);
     if (!pick || !pick.list || !available.some(l => l.id === id) || !api().lists().some(l => l.id === id) || !K.idbSlots().some(s => s.id === slotId)) return;
-    api().setLink(slotId, id, true); rerender(); K.toast('Liste zugeordnet');
+    api().setLink(slotId, id, true); rerender('[data-idm-link="' + CSS.escape(slotId) + '"]'); K.toast('Liste zugeordnet');
   }
 
   document.addEventListener('click', e => {
@@ -117,14 +106,6 @@ window.KHW = window.KHW || {};
     if (addList) { chooseList(addList.dataset.idmLink); return; }
     const un = t.closest('[data-map-unlink]');
     if (un) { api().setLink(un.dataset.mapUnlink, Number(un.dataset.list), false); rerender(); K.toast('Verbindung gelöst'); return; }
-    const move = t.closest('[data-idm-move]');
-    if (move) {
-      const select = document.getElementById('idm-order'), lists = api().lists(), id = Number(select.value);
-      const index = lists.findIndex(l => l.id === id), direction = Number(move.dataset.idmMove);
-      const next = index >= 0 && lists[index + direction];
-      if (next) { K.state.idbMapOrder = select.value; api().moveList(id, next.id, direction > 0); rerender(); }
-      return;
-    }
     const add = t.closest('[data-combo-add]');
     if (add) { api().addCombo(add.dataset.comboAdd); rerender(); return; }
     const ren = t.closest('[data-combo-rename]');
@@ -142,16 +123,8 @@ window.KHW = window.KHW || {};
         .then(yes => { if (yes) { api().removeCombo(c.id); rerender(); } });
       return;
     }
-    if (t.closest('[data-map-tidy]')) {
-      const names = api().unusedLists().map(x => x.name);
-      K.dialog.confirm({ title: 'Unbenutzte Listen entfernen?', icon: 'cleaning_services', ok: 'Entfernen', text: names.join('\n') + '\n\nSie lassen sich danach wiederherstellen.' })
-        .then(yes => { if (yes) { const n = api().removeUnused(); rerender(); K.toast(n + (n === 1 ? ' Liste entfernt' : ' Listen entfernt')); } });
-      return;
-    }
-    if (t.closest('[data-map-restore]')) { const n = api().restoreRemoved(); rerender(); K.toast(n + (n === 1 ? ' Liste wiederhergestellt' : ' Listen wiederhergestellt')); }
   });
   document.addEventListener('change', e => {
-    if (e.target.id === 'idm-order') K.state.idbMapOrder = e.target.value;
     const w = e.target.dataset && e.target.dataset.comboW;
     if (w) { api().updateCombo(w, { weight: Math.max(0, Number(e.target.value) || 0) }); setTimeout(() => rerender(), 0); }
   });
