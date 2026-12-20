@@ -172,7 +172,7 @@
           <dl class="km-facts">${fact(country.id === 'de' ? 'Bundesland' : 'Region', t.state)}</dl>
           <div class="km-detail-list"><h4>Hallen</h4>
             ${!open(g) ? '<p class="hint">Buchbar, sobald das Gebiet freigeschaltet ist.</p>' : ''}
-            <dl class="km-facts">${venues.map(h => `<div><dt>${h.customName ? `<strong class="km-venue-name">${esc(h.customName)}</strong> <span class="muted">(${esc(h.name)})</span>` : esc(h.name)}</dt><dd>${K.fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}${h.description ? `<br><small>${esc(h.description)}</small>` : ''}</dd></div>`).join('')}</dl>
+            <dl class="km-facts">${venues.map(h => `<div><dt>${h.customName ? `<strong class="km-venue-name">${esc(h.customName)}</strong> <span class="muted">(${esc(h.name)})</span>` : esc(h.name)}</dt><dd>${K.fmt(h.capacity)} Plätze${h.cityId ? ' · nur in dieser Stadt' : ''}${h.description ? `<br><small>${esc(h.description)}</small>` : ''}</dd></div>`).join('')}</dl>
             ${!venues.length ? '<p class="hint">Keine Hallen hinterlegt.</p>' : ''}
           </div>${back}`;
       } else {

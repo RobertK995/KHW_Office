@@ -2,7 +2,6 @@
 (function (K) {
   'use strict';
   const casino = 'HK Casino';
-  const always = new Set([casino, 'Besondere Arena']);
   const defaultCity = 'koeln';
 
   // Suggested gameplay limits (not a directory of actual local buildings).
@@ -15,10 +14,13 @@
   const byName = new Map(limits.flatMap(([n, names]) => names.split('|').map(name => [name, n])));
   const config = () => K.conf.get('map');
   const hallKey = name => 'hall:' + name;
+  const boundCityId = id => id === casino ? defaultCity : K.rules.show.HALLS[id]?.mapCityId || '';
+  const cityById = id => id ? K.mapPlacesCatalog().flatMap(c => c.cities).find(c => c.id === id) : undefined;
+  const boundCity = hallId => cityById(boundCityId(hallId));
   const types = () => K.rules.show.hallTypes().map(h => ({
-    id: h.id, name: h.name, capacity: h.capacity, special: always.has(h.id) || !!h.mapSpecial,
+    id: h.id, name: h.name, capacity: h.capacity, cityId: boundCityId(h.id),
   })).filter(h => Number.isFinite(h.capacity) && h.capacity >= 0);
-  const regularTypes = () => types().filter(h => !h.special);
+  const regularTypes = () => types().filter(h => !h.cityId);
   function cityCut(city) {
     const cfg = config(), options = regularTypes();
     const savedType = cfg?.cityMaxHall?.[city.id];
@@ -39,7 +41,7 @@
   }
   function halls(city) {
     const { cap } = cityCut(city);
-    return types().filter(h => h.id === casino ? city.id === defaultCity : h.special || h.capacity <= cap)
+    return types().filter(h => h.cityId ? city.id === h.cityId : h.capacity <= cap)
       .map(h => ({ ...h, ...hallDetails(city, h.id) }));
   }
   function available(state) {
@@ -58,7 +60,7 @@
   }
   function venueDetails(venue) {
     const { city } = selection(venue, K.mapPlacesCatalog());
-    return !city || (venue.halle === casino && city.id !== defaultCity)
+    return !city || (boundCityId(venue.halle) && city.id !== boundCityId(venue.halle))
       ? { label: K.rules.show.hallLabel(venue.halle) } : hallDetails(city, venue.halle);
   }
   function change(state, venue, field, value) {
@@ -80,5 +82,9 @@
     if (!hall) return null;
     return { ...venue, countryId: country.id, cityId: city.id, land: country.name, stadt: city.name, halle: hall };
   }
-  K.mapVenues = { cityCut, regularTypes, hallKey, halls, available, selection, venueDetails, change };
+  function matchesCityBinding(venue) {
+    const id = boundCityId(venue.halle);
+    return !id || selection(venue, K.mapPlacesCatalog()).city?.id === id;
+  }
+  K.mapVenues = { boundCityId, boundCity, matchesCityBinding, cityCut, regularTypes, hallKey, halls, available, selection, venueDetails, change };
 })(window.KHW);

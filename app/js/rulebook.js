@@ -78,14 +78,16 @@ window.KHW = window.KHW || {};
   function halls() {
     const H = K.conf.get('halls'), S = 'halls';
     const used = new Set((K.model ? K.model.shows : []).filter(s => !s.ended).map(s => s.venue && s.venue.halle));
+    const cityOptions = [['', 'Keine feste Stadt (Stadtlimit gilt)'], ...K.mapPlacesCatalog().flatMap(country =>
+      country.cities.slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(city => [city.id, `${country.name} · ${city.name}`]))];
     const items = Object.keys(H).map(name => {
       const h = H[name], label = K.rules.show.hallLabel(name), P = (...p) => [name, ...p];
       const body = [
         row('Name', `<input class="field rw-in wide" aria-label="Name des Hallentyps" maxlength="80" ${attrs(S, P('label'), 'hallname')} value="${esc(label)}">`, 'Ändert nur den Namen. Stadtzuordnungen und geplante Shows bleiben verknüpft.'),
         row('Kapazität', num(S, P('capacity'), h.capacity, { step: 1, min: 0 }), 'Plätze in der Halle'),
-        name === 'HK Casino' ? row('Verfügbarkeit', 'Nur in Köln, unabhängig vom Hallenlimit')
-          : name === 'Besondere Arena' ? row('Verfügbarkeit', 'Sonderfall: immer verfügbar')
-          : row('Sonderfall', check(S, P('mapSpecial'), h.mapSpecial), 'Umgeht das Hallenlimit aller Städte.'),
+        row('Feste Stadt', name === 'HK Casino' ? esc(K.mapVenues.boundCity(name)?.name || 'Köln')
+          : select(S, P('mapCityId'), K.mapVenues.boundCityId(name), cityOptions),
+          'Mit fester Stadt: nur dort verfügbar, unabhängig vom Hallenlimit.'),
         row('Ticketpreis Klasse 1', pair(S, P('price'), h.price, ['PPV', 'normal'], { step: 0.01, min: 0 }), 'PPV / normale Show. Klasse 2 kostet das 1,5-Fache, Klasse 3 das Doppelte'),
         row('Preisklasse 3 vorhanden', check(S, P('noClass3'), h.noClass3, true)),
         row('Verkaufte Tickets', [0, 1, 2].map(i => `<span class="rw-line"><span class="rw-lab">Kl. ${i + 1}</span>${range(S, P('sold', i), h.sold[i], { step: 1, min: 0 })}</span>`).join(''), 'Zufällig zwischen von und bis'),
@@ -95,10 +97,9 @@ window.KHW = window.KHW || {};
         row('Versicherung', range(S, P('insurance'), h.insurance, { step: 1, min: 0 }), 'Zufällig zwischen von und bis (× 0,98)'),
         row('Miete', num(S, P('rent', 'base'), h.rent.base, { step: 1, min: 0 }), 'Grundbetrag vor Rabatt'),
         row('Mietanstieg mit Followern', num(S, P('rent', 'grow'), h.rent.grow, { step: 0.05, min: 0, nullable: true, ph: 'fest' }), 'Leer = feste Miete. Sonst steigt die Miete mit dem Follower-Zuwachs der letzten Show (Faktor 0,8 bis 1,45)'),
-        row('Werte sind Annahmen', check(S, P('assumed'), h.assumed), 'Zeigt im Show-Editor und in der Abrechnung einen Hinweis'),
       ].join('');
       return `<details class="rw-hall" ${K.state.rwHall === name ? 'open' : ''} data-rwhall="${esc(name)}"><summary>
-          <b>${esc(label)}</b>${h.assumed ? '<span class="chip outline">angenommen</span>' : ''}
+          <b>${esc(label)}</b>
           <small>${fmt(h.capacity)} Plätze · Ticket ab ${eur(h.price[1])} · Miete ${eur(h.rent.base, true)}${used.has(name) ? ' · in Shows eingeplant' : ''}</small>
           <button class="btn icon" data-rwhall-del="${esc(name)}" title="Halle löschen">${icon('delete')}</button></summary>
         <div class="rw-rows">${body}</div></details>`;
@@ -306,7 +307,7 @@ window.KHW = window.KHW || {};
       const current = cut.legacyCap !== null ? 'legacy' : cut.maxHall;
       const fields = venues.halls(e.city).map(h => {
         const base = ['cityHallDetails', e.id, venues.hallKey(h.id)];
-        return `<div class="rw-map-entry"><b>${esc(h.name)} <small>· ${fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}</small></b>
+        return `<div class="rw-map-entry"><b>${esc(h.name)} <small>· ${fmt(h.capacity)} Plätze${h.cityId ? ' · nur in dieser Stadt' : ''}</small></b>
           <input class="field rw-in wide" aria-label="${esc(e.name + ': Name – ' + h.name)}" maxlength="80"
             ${attrs(S, [...base, 'name'], 'text')} value="${esc(h.customName)}" placeholder="Eigener Hallenname (optional)">
           <input class="field rw-in wide" aria-label="${esc(e.name + ': Beschreibung – ' + h.name)}" maxlength="200"
@@ -314,7 +315,7 @@ window.KHW = window.KHW || {};
       }).join('');
       return `<div class="rw-map-entry"><label class="ro"><span>Größter Hallentyp</span>
         ${select(S, path, current, options)}
-        <small>Alle regulären Hallentypen bis zu dieser Größe sind verfügbar. Sonderfälle bleiben davon unabhängig.</small></label>
+        <small>Alle regulären Hallentypen bis zu dieser Größe sind verfügbar. Fest zugeordnete Hallen werden nur in ihrer Stadt angezeigt und zählen nicht zum Limit.</small></label>
         ${fields || '<p class="hint">Keine Hallen hinterlegt.</p>'}</div>`;
     };
     const metadata = e => [
@@ -380,7 +381,7 @@ window.KHW = window.KHW || {};
     if (k === 'dyn') return { ok: true, v: raw };
     if (k === 'bool') return { ok: true, v: !!raw };
     if (k === 'boolinv') return { ok: true, v: !raw };
-    if (k === 'text' && el.dataset.rw === 'map') return { ok: true, v: raw };
+    if (k === 'text' && (el.dataset.rw === 'map' || el.dataset.rw === 'halls')) return { ok: true, v: raw };
     if (k === 'text') return { ok: true, v: /^\d+$/.test(raw) && el.tagName === 'SELECT' ? Number(raw) : raw };
     if (k === 'numlistAny') { const l = raw.split(/[;,\s]+/).map(x => Number(x.replace(',', '.'))).filter(x => Number.isFinite(x) && x >= 0); return l.length ? { ok: true, v: l } : { ok: false }; }
     if (k === 'numlist') { const l = raw.split(/[;,\s]+/).map(x => Number(x.replace(',', '.'))).filter(x => Number.isFinite(x) && x >= 0 && x < 100); return { ok: true, v: [...new Set(l)].sort((a, b) => a - b) }; }
@@ -403,6 +404,7 @@ window.KHW = window.KHW || {};
     if ((sec === 'map' || sec === 'halls') && !K.admin?.on) return;
     if (sec === 'halls') {
       K.state.rwHall = path[0];
+      if (path[1] === 'mapCityId' && (path[0] === 'HK Casino' || p.v && !K.mapPlacesCatalog().some(c => c.cities.some(city => city.id === p.v)))) { refresh(); return; }
       if (el.dataset.kind === 'hallname') {
         const name = el.value.trim();
         if (validHallName(name, path[0])) K.conf.edit(sec, h => { if (Object.hasOwn(h, path[0])) h[path[0]].label = name; });

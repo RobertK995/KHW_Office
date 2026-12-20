@@ -315,8 +315,7 @@ window.KHW = window.KHW || {};
     const line = (l, v, cls = '') => `<tr class="${cls}"><td>${esc(l)}</td><td class="num">${v}</td></tr>`;
     const tbl = rows => `<table class="table slim">${rows.join('')}</table>`;
     const flags = [L.ppv && 'PPV', L.ads && 'Werbung', L.sponsoring && 'Großes Sponsoring'].filter(Boolean);
-    return `${L.assumed ? '<p class="hint">Die Werte für diesen Hallentyp sind vorläufig angenommen.</p>' : ''}
-            <div class="chips">${flags.map(x => chip(x, 'accent')).join('')}${chip(`${fmt(L.visitors)}${L.capacity ? ' / ' + fmt(L.capacity) : ''} Zuschauer`, 'outline')}</div>
+    return `<div class="chips">${flags.map(x => chip(x, 'accent')).join('')}${chip(`${fmt(L.visitors)}${L.capacity ? ' / ' + fmt(L.capacity) : ''} Zuschauer`, 'outline')}</div>
             <div class="grid g-2 tight">
               <div><h5>Tickets</h5>${tbl([...L.tickets.map(t => line(`${t.label} · ${fmt(t.sold + t.byAds + t.byTier)} × ${eur(t.price)}`, eur(t.revenue))), line('Miete und Produktion', eur(-L.rent)), L.rentDiscount ? line(`davon Rabatt ${L.discount} %`, `<span class="pos">${eur(L.rentDiscount)}</span>`) : '', line('Gewinn', signed(L.ticketProfit), 'sum')])}</div>
               <div><h5>Streaming</h5>${tbl([line(`${fmt(L.stream.count)} Streams × ${eur(L.stream.price)}`, eur(L.stream.price * L.stream.count)), line(`Durch Werbung (${fmt(L.stream.byAds)})`, eur(L.stream.price * L.stream.byAds)), line(`Stufenbonus (${fmt(L.stream.byTier)})`, eur(L.stream.price * L.stream.byTier)), line('Produktion und Internet', eur(-L.stream.cost)), line('Gewinn', signed(L.streamProfit), 'sum')])}</div>
@@ -353,7 +352,10 @@ window.KHW = window.KHW || {};
         </div><div>
           ${card('Follower-Stufen', f.tiers.map(t => `<div class="tierbar"><div><b>${esc(t.label)}</b>${chip('Stufe ' + t.level, 'accent')}</div><div class="bar"><i style="width:${Math.min(100, f.followers / (t.steps[t.steps.length - 1] || 1) * 100)}%"></i>${t.steps.map(s => `<u style="left:${s / t.steps[t.steps.length - 1] * 100}%"></u>`).join('')}</div><small>${t.next ? `Nächste Stufe ab ${fmt(t.next)} Followern` : 'Höchste Stufe erreicht'}</small></div>`).join(''), { icon: 'stairs' })}
           ${card('Store', storeList(f), { icon: 'storefront', aside: (K.admin && K.admin.on ? `<a class="btn icon" href="#rules" data-set="rwTab" data-value="store" title="Admin: Artikel bearbeiten">${icon('edit')}</a>` : '') + discountSel('store') })}
-          ${card('Veranstaltungsorte', tbl(K.rules.show.hallTypes().map(h => line(h.name, discounted(-h.rent.base, K.discount('venue'), true)))) + '<p class="hint">Grundmieten aus Regelwerk → Hallen. Die tatsächliche Miete kann je nach Follower-Entwicklung abweichen. Werbung und Großes Sponsoring bleiben bei „Show abrechnen“.</p>', { icon: 'location_city', aside: discountSel('venue') })}
+          ${card('Veranstaltungsorte', tbl(K.rules.show.hallTypes().map(h => {
+            const city = K.mapVenues.boundCity(h.id);
+            return line(city ? `${h.name} (${city.name})` : h.name, discounted(-h.rent.base, K.discount('venue'), true));
+          })) + '<p class="hint">Grundmieten aus Regelwerk → Hallen. Die tatsächliche Miete kann je nach Follower-Entwicklung abweichen. Werbung und Großes Sponsoring bleiben bei „Show abrechnen“.</p>', { icon: 'location_city', aside: discountSel('venue') })}
           ${card('Vertragsklauseln', kv([['Werbung', f.adClause.map(wl).join(', ') || '–', true], ['Selbstbeteiligung Behandlungskosten', f.medicalClause.map(wl).join(', ') || '–', true]]), { icon: 'gavel' })}
         </div></div>`;
     },

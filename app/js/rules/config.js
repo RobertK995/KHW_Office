@@ -55,9 +55,9 @@ window.KHW = window.KHW || {};
         vip: [[0, 300], [0, 200]], vipPrice: [499, 299], insurance: [25000, 29000], rent: { base: 2000000, offset: 40, grow: 1.75 } },
       'IndoorStadion': { capacity: 70750, price: [38.49, 29.99], sold: [[12000, 40000], [6500, 20000], [5000, 15000]], ads: [[0, 8000], [0, 4000], [0, 3000]],
         vip: [[0, 500], [0, 250]], vipPrice: [499, 349], insurance: [29000, 34000], rent: { base: 4000000, offset: 40, grow: 0.45 } },
-      // In der Tabelle gibt es nur die Miete (M4, −100.000 €); alle anderen Werte sind Annahmen.
+      // Grundmiete aus Finanzen!M4.
       'Besondere Arena': { capacity: 8000, price: [29.99, 22.99], sold: [[1500, 5000], [600, 2000], [300, 1000]], ads: [[0, 1500], [0, 600], [0, 300]],
-        vip: [[0, 100], [0, 40]], vipPrice: [249, 199], insurance: [8000, 12000], rent: { base: 100000, offset: 40, grow: 0.45 }, assumed: true },
+        vip: [[0, 100], [0, 40]], vipPrice: [249, 199], insurance: [8000, 12000], rent: { base: 100000, offset: 40, grow: 0.45 } },
     },
 
     /* Finanzen */

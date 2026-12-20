@@ -387,11 +387,10 @@ window.KHW = window.KHW || {};
           <label class="ro"><span>Name ${s.type === 'PPV' || s.extra ? '' : '(optional)'}</span><input class="field" id="sv-name" data-sv="name" value="${esc(o.name || '')}" placeholder="${s.type === 'PPV' ? 'Name des PPV' : s.extra ? 'Name des Events' : esc(s.type + ' #' + s.typeIndex)}"></label>
           <label class="ro"><span>Land</span>${sel('sv-land', available.map(c => [c.id, c.name]), country?.id, 'data-sv="land"', !country && old(v.land))}</label>
           <label class="ro"><span>Stadt</span>${sel('sv-stadt', (country?.cities || []).map(c => [c.id, c.name]), city?.id, `data-sv="stadt" ${country ? '' : 'disabled'}`, !city && old(v.stadt))}</label>
-          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(K.mapVenues.venueDetails(v).label))}</label>
+          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze${h.cityId ? ' · nur hier' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(K.mapVenues.venueDetails(v).label))}</label>
         </div>
         <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab. ${esc(SR().hallLabel('HK Casino'))} gibt es nur in Köln.
-          ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}
-          ${SR().HALLS[v.halle]?.assumed ? 'Für diesen Hallentyp sind die Werte vorläufig angenommen.' : ''}</p>
+          ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}</p>
         ${sameDay(m, s)}
         <h5>Matches und Segmente <small>${o.matches.length} Einträge · ${starTxt(total) || '0 ★'}</small></h5>
         <div class="table-wrap"><table class="table edit-table"><thead><tr><th>#</th><th>Typ</th><th>Gewinner</th><th>Verlierer</th><th>Teilnehmer</th><th>Storyline</th><th>Wette</th><th>Notizen</th><th></th></tr></thead>

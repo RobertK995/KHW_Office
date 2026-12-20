@@ -11,7 +11,7 @@ function fixture() {
   const halls = {
     'HK Casino': { capacity: 490 }, 'Besondere Arena': { capacity: 8000 },
     'Sportarena': { capacity: 1270 }, 'Stadion': { capacity: 20200 }, 'Riesenstadion': { capacity: 70750 },
-    'Spezial': { capacity: 90000, mapSpecial: true },
+    'Spezial': { capacity: 90000, mapCityId: 'koeln' },
   };
 
   const K = {
@@ -106,7 +106,7 @@ test('old English unlocks and previously earned country access remain valid', ()
   assert.ok(!K.mapRules.unlocked(state, K.mapCatalog.countryGroups('land-5')[3]));
 });
 
-test('Card only offers unlocked Map cities and filters halls by city cutoff, except specials', () => {
+test('Card only offers unlocked Map cities and filters halls by city cutoff, with city-bound exceptions', () => {
   const { K, state, cfg } = fixture(), v = K.mapVenues, def = K.rules.show.DEFAULT_VENUE;
   const avail = () => v.available(state);
   assert.deepEqual(Array.from(avail(), c => c.id), ['de']);
@@ -117,11 +117,11 @@ test('Card only offers unlocked Map cities and filters halls by city cutoff, exc
 
   cfg.cityCaps.koeln = 1270;
   let city = v.selection(def, avail()).city;
-  assert.deepEqual(Array.from(v.halls(city), h => h.name), ['HK Casino','Sportarena','Besondere Arena','Spezial']);
+  assert.deepEqual(Array.from(v.halls(city), h => h.name), ['HK Casino','Sportarena','Spezial']);
   assert.equal(v.change(state, def, 'halle', 'Stadion'), null);
   assert.equal(v.change(state, def, 'halle', 'Spezial').halle, 'Spezial');
   cfg.cityCaps.koeln = 0;
-  assert.deepEqual(Array.from(v.halls(city), h => h.name), ['HK Casino','Besondere Arena','Spezial']);
+  assert.deepEqual(Array.from(v.halls(city), h => h.name), ['HK Casino','Spezial']);
 
   state.map = { gwf:{ attempts:[{outcome:'success', mapLayout:2}] } };
   assert.equal(avail()[0].cities.length, 12);
@@ -159,12 +159,12 @@ test('city hall type caps follow the rulebook and labels are separate from booki
   const choices = city => Array.from(v.halls(city), h => h.name);
   cfg.cityCaps.koeln = 1900;
   assert.equal(v.cityCut(city).legacyCap, 1900);
-  assert.deepEqual(choices(city), ['HK Casino','Sportarena','Besondere Arena','Spezial']);
+  assert.deepEqual(choices(city), ['HK Casino','Sportarena','Spezial']);
   cfg.cityMaxHall = { koeln: 'Stadion', bremen: 'Sportarena' };
   const key = v.hallKey('Stadion');
   cfg.cityHallDetails = { koeln: { [key]: { name: 'Bank-Stadion', description: 'Direkt am Ring.' } } };
   assert.deepEqual(choices(city), ['HK Casino','Sportarena','Besondere Arena','Stadion','Spezial']);
-  assert.deepEqual(choices(bremen), ['Sportarena','Besondere Arena','Spezial']);
+  assert.deepEqual(choices(bremen), ['Sportarena']);
   assert.equal(v.halls(city).find(h => h.name === 'Stadion').label, 'Bank-Stadion (Stadion)');
   assert.equal(v.halls(city).find(h => h.name === 'Stadion').description, 'Direkt am Ring.');
   assert.equal(v.change(state, K.rules.show.DEFAULT_VENUE, 'halle', 'Stadion').halle, 'Stadion');
@@ -292,4 +292,32 @@ test('renamed and newly created master halls keep stable booking and city keys',
   assert.equal(v.change(state, booking, 'halle', 'hall-new').halle, 'hall-new');
   delete halls['Besondere Arena'];
   assert.ok(!v.halls(city).some(h => h.id === 'Besondere Arena'));
+});
+
+test('city-bound halls ignore capacity only in their chosen city and respect unlocks', () => {
+  const { K, state, cfg } = fixture(), v = K.mapVenues, sr = K.rules.show;
+  const [de] = v.available(state);
+  const city = de.cities.find(c => c.id === 'koeln'), bremen = de.cities.find(c => c.id === 'bremen');
+  const halls = K.conf.get('halls');
+  cfg.cityMaxHall = { koeln: 'Sportarena', bremen: 'Riesenstadion' };
+  const names = city => Array.from(v.halls(city), h => h.id);
+  assert.ok(names(city).includes('Spezial'));
+  assert.ok(!names(bremen).includes('Spezial'));
+  assert.ok(!v.regularTypes().some(h => h.id === 'Spezial'));
+  const booking = v.change(state, sr.DEFAULT_VENUE, 'halle', 'Spezial');
+  assert.equal(booking.halle, 'Spezial');
+  halls.Spezial.mapCityId = 'berlin';
+  assert.equal(v.matchesCityBinding(booking), false);
+  assert.equal(v.change(state, booking, 'stadt', 'berlin'), null);
+  assert.ok(!names(city).includes('Spezial'));
+  assert.ok(names(v.boundCity('Spezial')).includes('Spezial')); // Map details may show a locked city.
+  state.map = { gwf:{ attempts:[{outcome:'success', mapLayout:2}] } };
+  const berlin = v.change(state, booking, 'stadt', 'berlin');
+  assert.equal(v.matchesCityBinding({ ...berlin, halle: 'Spezial' }), true);
+  assert.equal(v.change(state, berlin, 'halle', 'Spezial').halle, 'Spezial');
+  halls.Spezial.mapCityId = '';
+  halls.Spezial.mapSpecial = true; // a pre-update flag must no longer bypass limits.
+  assert.ok(v.regularTypes().some(h => h.id === 'Spezial'));
+  assert.ok(!names(city).includes('Spezial'));
+  assert.equal(v.boundCity('HK Casino').id, 'koeln');
 });

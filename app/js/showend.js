@@ -126,7 +126,7 @@ window.KHW = window.KHW || {};
     const R = SR();
     let m = K.model;
     const s = m.show(key);
-    if (!s || s.ended) return;
+    if (!s || s.ended || !K.mapVenues.matchesCityBinding(s.venue)) return;
     const title = ui().showTitle(s);
 
     // 1. Sterne (mit Bonus)
@@ -260,6 +260,11 @@ window.KHW = window.KHW || {};
     if (!b) return;
     const m = K.model, s = m && m.dueShow;
     if (!s) return;
+    if (!K.mapVenues.matchesCityBinding(s.venue)) {
+      K.dialog.alert({ title: 'Bitte Veranstaltungsort ändern', icon: 'location_city',
+        text: 'Die gewählte Halle ist inzwischen an eine andere Stadt gebunden. Wähle in der Card einen passenden Veranstaltungsort, bevor du die Show abrechnest.' });
+      return;
+    }
     const o = opts(), u = ui();
     // Verletzte dürfen in keinem Match auftreten: vorher korrigieren (z. B. behandeln oder umbuchen)
     // … und ohne Vertrag darf niemand auftreten
