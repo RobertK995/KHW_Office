@@ -48,7 +48,7 @@ window.KHW = window.KHW || {};
     const fee = k => eur(SR().fee(k, feeDisc(o, k)));
     return u.card(`Show abrechnen: ${u.showTitle(s)}`, `
       <div class="end-head">
-        <div><small>${esc(u.showSub(s))}</small><div class="chips">${u.showChip(s.type === 'Event' ? '' : s.type)}<span class="chip outline">${esc([s.venue.stadt, s.venue.land].filter(Boolean).join(', '))} · ${esc(s.venue.halle)}</span></div></div>
+        <div><small>${esc(u.showSub(s))}</small><div class="chips">${u.showChip(s.type === 'Event' ? '' : s.type)}<span class="chip outline">${esc([s.venue.stadt, s.venue.land].filter(Boolean).join(', '))} · ${esc(K.mapVenues.venueDetails(s.venue).label)}</span></div></div>
         <div class="end-stats">
           <div><small>Einträge</small><b>${s.matches.length}</b></div>
           <div><small>Sterne</small><b>${fmt(s.stars, s.stars % 1 ? 1 : 0)}</b>${missing ? `<span class="neg">${missing} ohne Sterne</span>` : ''}</div>
@@ -56,7 +56,7 @@ window.KHW = window.KHW || {};
         </div>
       </div>
       <h5>Rabatte</h5>
-      <div class="end-discounts">${discSel('venue', `Miete · ${esc(s.venue.halle)}`)}${discSel('ads', 'Werbung')}${discSel('sponsoring', 'Großes Sponsoring')}</div>
+      <div class="end-discounts">${discSel('venue', `Miete · ${esc(K.mapVenues.venueDetails(s.venue).label)}`)}${discSel('ads', 'Werbung')}${discSel('sponsoring', 'Großes Sponsoring')}</div>
       <h5>Extras</h5>
       <div class="end-opts">
         <label class="opt ${o.ads ? 'on' : ''}"><input type="checkbox" data-eo="ads" ${o.ads ? 'checked' : ''}><span><b>Werbung</b><small>${fee('ads')} · mehr Tickets und Streams, 20 % Rabatt auf Werbekosten</small></span></label>
@@ -190,6 +190,7 @@ window.KHW = window.KHW || {};
     result.statusChanges = changes;
     K.store.update(st => {
       changes.forEach(c => { st.wrestlers[c.name] = Object.assign({}, st.wrestlers[c.name], { status: c.to }); });
+      st.shows[key].venue = { ...s.venue, labelAtClose: K.mapVenues.venueDetails(s.venue).label };
       st.shows[key].result = { total: result.total, income: fin.income, stars: stars.total };
       st.game.lastResult = result;
     });
@@ -274,7 +275,7 @@ window.KHW = window.KHW || {};
     const extras = [o.ads && 'Werbung', o.sponsoring && 'Großes Sponsoring'].filter(Boolean).join(' und ') || 'keine';
     K.dialog.confirm({
       title: `${u.showTitle(s)} beenden?`, icon: 'flag', ok: 'Show beenden',
-      text: `${s.matches.length} Einträge · ${fmt(s.stars, s.stars % 1 ? 1 : 0)} Sterne${missing ? ` (${missing} ohne Sterne)` : ''}\nHalle: ${s.venue.halle}${s.type === 'PPV' ? ' · PPV' : ''}\nExtras: ${extras}\nRabatt: Miete ${o.discount} %${o.ads ? ` · Werbung ${o.discAds} %` : ''}${o.sponsoring ? ` · Sponsoring ${o.discSponsoring} %` : ''}\n\nDanach ist die Show gesperrt.`,
+      text: `${s.matches.length} Einträge · ${fmt(s.stars, s.stars % 1 ? 1 : 0)} Sterne${missing ? ` (${missing} ohne Sterne)` : ''}\nHalle: ${K.mapVenues.venueDetails(s.venue).label}${s.type === 'PPV' ? ' · PPV' : ''}\nExtras: ${extras}\nRabatt: Miete ${o.discount} %${o.ads ? ` · Werbung ${o.discAds} %` : ''}${o.sponsoring ? ` · Sponsoring ${o.discSponsoring} %` : ''}\n\nDanach ist die Show gesperrt.`,
     }).then(yes => { if (yes) endShow(s.key, o); });
   });
 })(window.KHW);

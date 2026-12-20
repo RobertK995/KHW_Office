@@ -79,8 +79,9 @@ window.KHW = window.KHW || {};
     const H = K.conf.get('halls'), S = 'halls';
     const used = new Set((K.model ? K.model.shows : []).filter(s => !s.ended).map(s => s.venue && s.venue.halle));
     const items = Object.keys(H).map(name => {
-      const h = H[name], P = (...p) => [name, ...p];
+      const h = H[name], label = K.rules.show.hallLabel(name), P = (...p) => [name, ...p];
       const body = [
+        row('Name', `<input class="field rw-in wide" aria-label="Name des Hallentyps" maxlength="80" ${attrs(S, P('label'), 'hallname')} value="${esc(label)}">`, 'Ändert nur den Namen. Stadtzuordnungen und geplante Shows bleiben verknüpft.'),
         row('Kapazität', num(S, P('capacity'), h.capacity, { step: 1, min: 0 }), 'Plätze in der Halle'),
         name === 'HK Casino' ? row('Verfügbarkeit', 'Nur in Köln, unabhängig vom Hallenlimit')
           : name === 'Besondere Arena' ? row('Verfügbarkeit', 'Sonderfall: immer verfügbar')
@@ -97,7 +98,7 @@ window.KHW = window.KHW || {};
         row('Werte sind Annahmen', check(S, P('assumed'), h.assumed), 'Zeigt im Show-Editor und in der Abrechnung einen Hinweis'),
       ].join('');
       return `<details class="rw-hall" ${K.state.rwHall === name ? 'open' : ''} data-rwhall="${esc(name)}"><summary>
-          <b>${esc(name)}</b>${h.assumed ? '<span class="chip outline">angenommen</span>' : ''}
+          <b>${esc(label)}</b>${h.assumed ? '<span class="chip outline">angenommen</span>' : ''}
           <small>${fmt(h.capacity)} Plätze · Ticket ab ${eur(h.price[1])} · Miete ${eur(h.rent.base, true)}${used.has(name) ? ' · in Shows eingeplant' : ''}</small>
           <button class="btn icon" data-rwhall-del="${esc(name)}" title="Halle löschen">${icon('delete')}</button></summary>
         <div class="rw-rows">${body}</div></details>`;
@@ -300,11 +301,11 @@ window.KHW = window.KHW || {};
     const hallFields = e => {
       const venues = K.mapVenues, cut = venues.cityCut(e.city), path = ['cityMaxHall', e.id];
       const options = [['', `Stadtstandard: ${cut.defaultHall || 'keine regulären Hallen'}`],
-        ...venues.regularTypes().map(h => [h.name, `${h.name} · ${fmt(h.capacity)} Plätze`])];
+        ...venues.regularTypes().map(h => [h.id, `${h.name} · ${fmt(h.capacity)} Plätze`])];
       if (cut.legacyCap !== null) options.unshift(['legacy', `Bisheriges Limit: ${fmt(cut.legacyCap)} Plätze`]);
       const current = cut.legacyCap !== null ? 'legacy' : cut.maxHall;
       const fields = venues.halls(e.city).map(h => {
-        const base = ['cityHallDetails', e.id, venues.hallKey(h.name)];
+        const base = ['cityHallDetails', e.id, venues.hallKey(h.id)];
         return `<div class="rw-map-entry"><b>${esc(h.name)} <small>· ${fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}</small></b>
           <input class="field rw-in wide" aria-label="${esc(e.name + ': Name – ' + h.name)}" maxlength="80"
             ${attrs(S, [...base, 'name'], 'text')} value="${esc(h.customName)}" placeholder="Eigener Hallenname (optional)">
@@ -387,12 +388,29 @@ window.KHW = window.KHW || {};
     const n = Number(String(raw).replace(',', '.'));
     return Number.isFinite(n) ? { ok: true, v: n } : { ok: false };
   }
+  function validHallName(name, except) {
+    if (!name || name.length > 80) { K.toast('Bitte einen Namen mit 1 bis 80 Zeichen eingeben.'); return false; }
+    const normalized = name.toLocaleLowerCase('de');
+    if (K.rules.show.hallTypes().some(h => h.id !== except && h.name.toLocaleLowerCase('de') === normalized)) {
+      K.toast(`„${name}“ gibt es schon.`); return false;
+    }
+    return true;
+  }
   document.addEventListener('change', e => {
     const el = e.target;
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
-    if (sec === 'map' && !K.admin?.on) return;
-    if (sec === 'map' && path[0] === 'cityMaxHall' && p.v && !K.mapVenues.regularTypes().some(h => h.name === p.v)) { refresh(); return; }
+    if ((sec === 'map' || sec === 'halls') && !K.admin?.on) return;
+    if (sec === 'halls') {
+      K.state.rwHall = path[0];
+      if (el.dataset.kind === 'hallname') {
+        const name = el.value.trim();
+        if (validHallName(name, path[0])) K.conf.edit(sec, h => { if (Object.hasOwn(h, path[0])) h[path[0]].label = name; });
+        refresh();
+        return;
+      }
+    }
+    if (sec === 'map' && path[0] === 'cityMaxHall' && p.v && !K.mapVenues.regularTypes().some(h => h.id === p.v)) { refresh(); return; }
     if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
     if (!p.ok || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
@@ -426,17 +444,25 @@ window.KHW = window.KHW || {};
 
     // Hallen
     if (t.closest('[data-rwhall-add]')) {
-      const names = Object.keys(K.conf.get('halls'));
+      if (!K.admin?.on) return;
       K.dialog.form({
-        title: 'Halle anlegen', icon: 'stadium', ok: 'Anlegen', text: 'Die neue Halle übernimmt alle Werte der Vorlage. Danach kannst du sie anpassen.',
-        fields: [{ id: 'name', label: 'Name', placeholder: 'z. B. Lanxess Arena' }, { id: 'from', label: 'Vorlage', type: 'select', value: 'Klassische Sportarena', options: names.map(n => [n, n]) }],
+        title: 'Halle anlegen', icon: 'stadium', ok: 'Anlegen',
+        text: 'Ohne Vorlage: Ticketpreise, Verkäufe und Versicherung starten bei 0. Du kannst sie nach dem Anlegen direkt ergänzen.',
+        fields: [{ id: 'name', label: 'Name', placeholder: 'z. B. Kleine Sporthalle' },
+          { id: 'capacity', label: 'Kapazität (Plätze)', type: 'number', step: 1 },
+          { id: 'rent', label: 'Grundmiete (€)', type: 'number', step: 0.01 }],
       }).then(v => {
-        if (!v) return;
-        const name = v.name.trim();
-        if (!name) { K.toast('Ohne Namen wurde keine Halle angelegt.'); return; }
-        if (names.includes(name)) { K.toast(`„${name}“ gibt es schon.`); return; }
-        K.conf.edit('halls', h => { h[name] = JSON.parse(JSON.stringify(h[v.from] || h[names[0]])); delete h[name].assumed; });
-        K.state.rwHall = name;
+        if (!v || !K.admin?.on) return;
+        const name = v.name.trim(), capacity = Number(v.capacity), rent = Number(v.rent);
+        if (!validHallName(name)) return;
+        if (!Number.isSafeInteger(capacity) || capacity < 1 || v.rent === '' || !Number.isFinite(rent) || rent < 0) {
+          K.toast('Bitte eine positive Platzzahl und eine Grundmiete ab 0 € eingeben.'); return;
+        }
+        const id = 'hall-' + crypto.randomUUID();
+        K.conf.edit('halls', h => { h[id] = { label: name, capacity, price: [0, 0],
+          sold: [[0, 0], [0, 0], [0, 0]], ads: [[0, 0], [0, 0], [0, 0]], vip: [[0, 0], [0, 0]], vipPrice: [0, 0],
+          insurance: [0, 0], rent: { base: rent, offset: 0, grow: null } }; });
+        K.state.rwHall = id;
         K.rebuild(); K.toast(`Halle „${name}“ angelegt`);
       });
       return;
@@ -444,16 +470,18 @@ window.KHW = window.KHW || {};
     const hdel = t.closest('[data-rwhall-del]');
     if (hdel) {
       e.preventDefault();
+      if (!K.admin?.on) return;
       const name = hdel.dataset.rwhallDel, names = Object.keys(K.conf.get('halls'));
       if (names.length < 2) { K.toast('Die letzte Halle kann nicht gelöscht werden.'); return; }
       const fallback = names.includes('HK Casino') && name !== 'HK Casino' ? 'HK Casino' : names.find(n => n !== name);
-      K.dialog.confirm({ title: `${name} löschen?`, icon: 'delete', danger: true, ok: 'Löschen', text: `Shows, die hier geplant sind, werden wie „${fallback}“ abgerechnet, bis du eine andere Halle wählst.` })
+      const label = K.rules.show.hallLabel(name);
+      K.dialog.confirm({ title: `${label} löschen?`, icon: 'delete', danger: true, ok: 'Löschen', text: `Shows, die hier geplant sind, werden wie „${K.rules.show.hallLabel(fallback)}“ abgerechnet, bis du eine andere Halle wählst.` })
         .then(yes => {
           if (!yes) return;
           const before = K.conf.all().halls;
           K.conf.edit('halls', h => { delete h[name]; });
           K.rebuild();
-          K.toast(`${name} gelöscht`, { action: 'Rückgängig', onAction: () => { if (before) K.conf.edit('halls', () => before); else K.conf.reset('halls'); K.rebuild(); } });
+          K.toast(`${label} gelöscht`, { action: 'Rückgängig', onAction: () => { if (before) K.conf.edit('halls', () => before); else K.conf.reset('halls'); K.rebuild(); } });
         });
       return;
     }
@@ -486,6 +514,14 @@ window.KHW = window.KHW || {};
     }
   });
   // Titel ein- und ausblenden
+  function validHallName(name, except) {
+    if (!name || name.length > 80) { K.toast('Bitte einen Namen mit 1 bis 80 Zeichen eingeben.'); return false; }
+    const normalized = name.toLocaleLowerCase('de');
+    if (K.rules.show.hallTypes().some(h => h.id !== except && h.name.toLocaleLowerCase('de') === normalized)) {
+      K.toast(`„${name}“ gibt es schon.`); return false;
+    }
+    return true;
+  }
   document.addEventListener('change', e => {
     const el = e.target;
     if (!el.dataset || el.dataset.rwt !== 'vis') return;

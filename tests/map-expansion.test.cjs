@@ -269,3 +269,27 @@ test('players can keep trying after a surprise and the last contact is still gua
   state.map[locked.id] = { attempts:[{outcome:'surprise', contact:stray}] };
   assert.equal(rules.finishQuest(locked, stray), false);
 });
+
+test('renamed and newly created master halls keep stable booking and city keys', () => {
+  const { K, state, cfg } = fixture(), v = K.mapVenues, sr = K.rules.show;
+  const [de] = v.available(state);
+  const city = de.cities.find(c => c.id === 'koeln'), bremen = de.cities.find(c => c.id === 'bremen');
+  const booking = v.change(state, sr.DEFAULT_VENUE, 'halle', 'Stadion');
+  const halls = K.conf.get('halls');
+  cfg.cityMaxHall = { koeln: 'Stadion' };
+  cfg.cityHallDetails = { koeln: { [v.hallKey('Stadion')]: { name: 'Rheinarena' } } };
+  halls.Stadion.label = 'Outdoor-Arena';
+  halls['hall-new'] = { label: 'Neue Halle', capacity: 20300, rent: { base: 12345 } };
+  halls['HK Casino'].label = 'Club Köln';
+  assert.equal(booking.halle, 'Stadion');
+  assert.equal(sr.hallOf(booking.halle), 'Stadion');
+  assert.equal(v.cityCut(city).maxHall, 'Stadion');
+  assert.equal(v.venueDetails(booking).label, 'Rheinarena (Outdoor-Arena)');
+  assert.equal(sr.hallTypes().find(h => h.id === 'hall-new').rent.base, 12345);
+  assert.ok(!v.halls(city).some(h => h.id === 'hall-new'));
+  assert.ok(!v.halls(bremen).some(h => h.id === 'HK Casino'));
+  cfg.cityMaxHall.koeln = 'hall-new';
+  assert.equal(v.change(state, booking, 'halle', 'hall-new').halle, 'hall-new');
+  delete halls['Besondere Arena'];
+  assert.ok(!v.halls(city).some(h => h.id === 'Besondere Arena'));
+});

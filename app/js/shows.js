@@ -26,11 +26,11 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Bausteine ───────────── */
   const starTxt = x => x === null || x === undefined || x === '' ? '' : `${fmt(x, x % 1 ? 1 : 0)} ★`;
-  const displayHall = s => s.ended ? { label: s.venue.halle } : K.mapVenues.venueDetails(s.venue);
+  const displayHall = s => s.ended ? { label: s.venue.labelAtClose || s.venue.halle } : K.mapVenues.venueDetails(s.venue);
   function venueTxt(s) {
     const place = esc([s.venue.stadt, s.venue.land].filter(Boolean).join(', '));
-    const { label, customName } = displayHall(s);
-    const hall = customName ? `<strong class="km-venue-name">${esc(customName)}</strong> <span class="muted">(${esc(s.venue.halle)})</span>` : esc(label);
+    const { label, customName, typeName } = displayHall(s);
+    const hall = customName ? `<strong class="km-venue-name">${esc(customName)}</strong> <span class="muted">(${esc(typeName)})</span>` : esc(label);
     return [place, hall].filter(Boolean).join(' · ');
   }
 
@@ -357,7 +357,7 @@ window.KHW = window.KHW || {};
     const available = K.mapVenues.available(K.store.state);
     const { country, city } = K.mapVenues.selection(v, available);
     const hallOptions = city ? K.mapVenues.halls(city) : [];
-    const currentHall = hallOptions.some(h => h.name === v.halle);
+    const currentHall = hallOptions.some(h => h.id === v.halle);
     const old = value => value ? `${value} (bisher)` : 'Bitte wählen';
     // Gewinner, Verlierer und Teilnehmer: mehrere Namen mit Komma; Vorschläge aus allen Wrestlern und Teams.
     const inp = (i, f, val, ph, sug, multi) => `<input class="field" id="sm-${i}-${f}" data-sm="${f}" data-i="${i}" value="${esc(val)}" placeholder="${ph}" ${sug ? `data-suggest="${sug}"` : ''} ${multi ? 'data-suggest-multi' : ''} autocomplete="off">`;
@@ -387,11 +387,11 @@ window.KHW = window.KHW || {};
           <label class="ro"><span>Name ${s.type === 'PPV' || s.extra ? '' : '(optional)'}</span><input class="field" id="sv-name" data-sv="name" value="${esc(o.name || '')}" placeholder="${s.type === 'PPV' ? 'Name des PPV' : s.extra ? 'Name des Events' : esc(s.type + ' #' + s.typeIndex)}"></label>
           <label class="ro"><span>Land</span>${sel('sv-land', available.map(c => [c.id, c.name]), country?.id, 'data-sv="land"', !country && old(v.land))}</label>
           <label class="ro"><span>Stadt</span>${sel('sv-stadt', (country?.cities || []).map(c => [c.id, c.name]), city?.id, `data-sv="stadt" ${country ? '' : 'disabled'}`, !city && old(v.stadt))}</label>
-          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.name, `${h.label} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(v.halle))}</label>
+          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(K.mapVenues.venueDetails(v).label))}</label>
         </div>
-        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab. Das HK Casino gibt es nur in Köln.
+        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab. ${esc(SR().hallLabel('HK Casino'))} gibt es nur in Köln.
           ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}
-          ${SR().HALLS[v.halle]?.assumed ? 'Für die Besondere Arena sind die Werte vorläufig angenommen.' : ''}</p>
+          ${SR().HALLS[v.halle]?.assumed ? 'Für diesen Hallentyp sind die Werte vorläufig angenommen.' : ''}</p>
         ${sameDay(m, s)}
         <h5>Matches und Segmente <small>${o.matches.length} Einträge · ${starTxt(total) || '0 ★'}</small></h5>
         <div class="table-wrap"><table class="table edit-table"><thead><tr><th>#</th><th>Typ</th><th>Gewinner</th><th>Verlierer</th><th>Teilnehmer</th><th>Storyline</th><th>Wette</th><th>Notizen</th><th></th></tr></thead>

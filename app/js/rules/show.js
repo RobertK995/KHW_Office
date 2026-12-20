@@ -10,6 +10,10 @@ window.KHW = window.KHW || {};
   // Hallen, Rabattstufen, Kosten für Werbung und Sponsoring, Streaming und Merch stehen im Regelwerk
   // (rules/config.js, Admin-Seite „Regelwerk“). Hier wird nur damit gerechnet.
   const HALLS = () => K.conf.get('halls');
+  // Stored hall type keys never change; a display name can be edited independently.
+  const hallLabel = id => HALLS()[id]?.label || id;
+  const hallTypes = () => Object.entries(HALLS()).map(([id, h]) => ({ ...h, id, name: hallLabel(id) }))
+    .sort((a, b) => a.capacity - b.capacity || a.name.localeCompare(b.name, 'de'));
   const FIN = () => K.conf.get('finance');
   const hallOf = name => { const h = HALLS(); return h[name] ? name : (h['HK Casino'] ? 'HK Casino' : Object.keys(h)[0]); };
 
@@ -31,7 +35,7 @@ window.KHW = window.KHW || {};
     get HALL_NAMES() { return Object.keys(HALLS()); },
     get DISCOUNTS() { return FIN().discounts; },
     get FEES() { return FIN().fees; },
-    hallOf,
+    hallOf, hallLabel, hallTypes,
     DEFAULT_VENUE: { land: 'Deutschland', stadt: 'Köln', halle: 'HK Casino' },
     STAR_STEPS: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5],
 
@@ -194,8 +198,9 @@ window.KHW = window.KHW || {};
       const vipProfit = vipRevenue - insurance;
 
       const visitors = tickets.reduce((s, t) => s + t.sold, 0) + vip.reduce((s, x) => s + x.sold, 0);
+      const venueLabel = K.mapVenues?.venueDetails({ ...show.venue, halle: hall }).label || hallLabel(hall);
       return {
-        venue: [show.venue.stadt, hall].filter(Boolean).join(' · '), hall, place: show.venue, ppv, ads: !!opts.ads, sponsoring: !!opts.sponsoring,
+        venue: [show.venue.stadt, venueLabel].filter(Boolean).join(' · '), hall: venueLabel, place: show.venue, ppv, ads: !!opts.ads, sponsoring: !!opts.sponsoring,
         capacity: H.capacity, assumed: !!H.assumed, discount: opts.discount || 0,
         tickets, ticketRevenue, rent, rentFull, rentDiscount: rentFull - rent, ticketProfit,
         stream, streamProfit, merch, merchRevenue, staffCost, merchProfit,

@@ -703,7 +703,6 @@ window.KHW = window.KHW || {};
     const own = K.conf.get('store');
     f.store = own ? own.map(x => ({ name: x.name, price: -Math.abs(Number(x.cost) || 0), discountable: !!x.discountable, dyn: x.dyn || null })) : f.storeSheet.map(x => Object.assign({}, x));
     f.storeDiscount = sh.d('I2');
-    f.venues = list('K', 'M', 3, 11); f.venueDiscount = sh.d('M2');
     // KHW+ und PPV-Preis: aus dem Regelwerk, sonst aus der Tabelle.
     f.pricesSheet = { abo: sh.n('U3'), ppv: sh.n('U4') };
     const pc = K.conf.get('finance').prices || {};
