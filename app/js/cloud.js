@@ -340,6 +340,58 @@ window.KHW = window.KHW || {};
     register(name, table, get, set, local) { areas[name] = { name, table, get, set, local, last: new Map(), ords: {}, timer: null, busy: false, dirty: false, loaded: false }; },
     /** Ein Bereich hat sich geändert: geänderte Zeilen kurz danach hochladen. */
     changed(name) { const a = areas[name]; if (!a || !on) return; a.dirty = true; if (ready) schedule(a, 120); },
+    /** Compare and commit only affected stand rows in one database transaction. */
+    async commitVenueStand(change, guards = []) {
+      const a = areas.stand;
+      if (!ready || !a) throw new Error('Der gemeinsame Spielstand ist nicht verbunden.');
+      while (a.busy) await new Promise(resolve => setTimeout(resolve, 30));
+      // Do not mix delayed normal stand writes with a conditional write.
+      clearTimeout(a.timer);
+      await flush(a);
+      if (a.dirty || a.busy) throw new Error('Der Spielstand ist noch nicht synchronisiert. Bitte erneut versuchen.');
+      a.busy = true;
+      let syncAgain = false;
+      try {
+        const before = flatten(a.get());
+        const { next, result } = change(a.get());
+        const after = flatten(next);
+        const keys = [...new Set([...before.keys(), ...after.keys()])].filter(k =>
+          before.has(k) !== after.has(k) || canon(before.get(k)) !== canon(after.get(k)));
+        if (!keys.length) return result;
+        const row = (rows, k) => ({ k, present: rows.has(k), v: rows.get(k) ?? null });
+        const checks = [...new Set(keys.concat(guards))].map(k => row(before, k));
+        const rows = keys.map(k => row(after, k));
+        // A realtime update may arrive before the RPC response. Don't replay an older result over it.
+        const { data, error } = await client.rpc('khw_commit_venue_stand', { p_checks: checks, p_rows: rows, p_tab: TAB });
+        if (error) {
+          syncAgain = error.code !== 'PGRST202';
+          throw new Error(error.code === 'PGRST202' ? 'Die Hallenmiete braucht zuerst das Supabase-Update.' : 'Speicherung nicht bestätigt. Bitte nach dem Abgleich erneut prüfen.');
+        }
+        if (data !== true) { syncAgain = true; throw new Error('Der Mitspieler hat den Stand geändert. Bitte nach dem Abgleich erneut versuchen.'); }
+        const obj = a.get(), current = flatten(obj);
+        rows.forEach(({k, present, v}) => {
+          const old = before.has(k) ? canon(before.get(k)) : undefined;
+          if (a.last.get(k) !== old) { syncAgain = true; return; }
+          const unchangedLocally = before.has(k) === current.has(k) && canon(before.get(k)) === canon(current.get(k));
+          if (unchangedLocally) applyRow(a, obj, k, present ? v : null);
+          else syncAgain = true;
+          if (present) a.last.set(k, canon(v)); else a.last.delete(k);
+        });
+        a.local();
+        return result;
+      } finally {
+        a.busy = false;
+        if (syncAgain) {
+          // Reconcile before another normal upload can overwrite a conflicting server row.
+          clearTimeout(a.timer);
+          a.busy = true;
+          try { adopt(a, await fetchAll(a.table, 'schluessel,daten')); remoteChanged(); }
+          catch (e) { setStatus('fehler', e.message); }
+          finally { a.busy = false; }
+        }
+        if (a.dirty) schedule(a, 120);
+      }
+    },
     /**
      * Verbinden, anmelden, Stand laden, Echtzeit starten. Liefert den Startstand aus der Tabelle (oder null).
      * Nur bei der ersten Einrichtung (noch kein Startstand in Supabase) wird der Stand dieses Browsers hochgeladen;

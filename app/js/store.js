@@ -26,7 +26,7 @@ window.KHW = window.KHW || {};
   const KEY = 'khw-klickdummy-v1';
   // added: neu aufgenommene Wrestler (stehen nicht in der Tabelle), vollständige Datensätze wie in der Datenbank
   // staff: Mitarbeiterplätze je Nummer, sobald im Klickdummy etwas daran passiert ist (ersetzt dann den Stand der Tabelle)
-  const blank = () => ({ offers: {}, drafts: {}, contracts: [], bookings: [], wrestlers: {}, shows: {}, extras: [], game: {}, titles: {}, series: {}, added: [], staff: {} });
+  const blank = () => ({ offers: {}, drafts: {}, contracts: [], bookings: [], wrestlers: {}, shows: {}, extras: [], venueRentals: { deals: {}, claims: {} }, game: {}, titles: {}, series: {}, added: [], staff: {} });
 
   const skey = () => (K.cloud ? K.cloud.key(KEY) : KEY);   // im Testmodus die Test-Kopie
   function load() {
@@ -40,17 +40,37 @@ window.KHW = window.KHW || {};
   const save = () => { local(); if (K.cloud) K.cloud.changed('stand'); };
   if (K.cloud) K.cloud.register('stand', 'khw_stand', () => state, obj => { state = Object.assign(blank(), obj || {}); local(); }, local);
 
+  function trimBookings(next) {
+    if (next.bookings.length > K.store.KEEP_BOOKINGS) {
+      const old = next.bookings.splice(0, next.bookings.length - K.store.KEEP_BOOKINGS);
+      next.game.carry = (next.game.carry || 0) + old.reduce((t, b) => t + b.amount, 0);
+    }
+  }
+
   K.store = {
     get state() { return state; },
+    async venueTransaction(fn, guards = []) {
+      const change = before => {
+        const next = Object.assign(blank(), JSON.parse(JSON.stringify(before)));
+        const result = fn(next);
+        trimBookings(next);
+        return { next, result };
+      };
+      if (K.cloud?.on && K.cloud.status !== 'test') return K.cloud.commitVenueStand(change, guards);
+      const localCommit = () => {
+        const { next, result } = change(load());
+        state = next;
+        local();
+        return result;
+      };
+      return navigator.locks ? navigator.locks.request(skey(), localCommit) : localCommit();
+    },
     /** Ändert den Zustand und speichert ihn sofort (mit Supabase: für alle Geräte). */
     update(fn) {
       fn(state);
       // Gespeichert werden nur die letzten 30 Kontobewegungen: jede neue schiebt die älteste raus (auch aus Supabase).
       // Ihr Betrag bleibt nur als unsichtbare Zahl (game.carry) im Kontostand, angezeigt wird er nicht.
-      if (state.bookings.length > K.store.KEEP_BOOKINGS) {
-        const old = state.bookings.splice(0, state.bookings.length - K.store.KEEP_BOOKINGS);
-        state.game.carry = (state.game.carry || 0) + old.reduce((t, b) => t + b.amount, 0);
-      }
+      trimBookings(state);
       save();
     },
     /** Ersetzt den ganzen Stand (Admin: gesicherten Stand laden). */
@@ -66,7 +86,7 @@ window.KHW = window.KHW || {};
       save();
     },
     get dirty() {
-      return state.contracts.length > 0 || state.bookings.length > 0 || state.extras.length > 0 || state.added.length > 0 || !!state.groups || !!state.stories || (state.inbox || []).length > 0 || Object.keys(state.renames || {}).length > 0 ||
+      return Object.keys(state.venueRentals?.deals || {}).length > 0 || state.contracts.length > 0 || state.bookings.length > 0 || state.extras.length > 0 || state.added.length > 0 || !!state.groups || !!state.stories || (state.inbox || []).length > 0 || Object.keys(state.renames || {}).length > 0 ||
         ['wrestlers', 'drafts', 'offers', 'shows', 'game', 'titles', 'series', 'staff', 'storage'].some(k => Object.keys(state[k] || {}).length > 0);
     },
 

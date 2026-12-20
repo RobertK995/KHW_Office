@@ -43,6 +43,7 @@ window.KHW = window.KHW || {};
     const u = ui(), s = m.dueShow;
     if (!s) return u.card('Show abrechnen', u.empty('Alle Shows dieses Jahres sind abgerechnet.'), { icon: 'flag' });
     const o = opts();
+    const lease = K.venueRental.settlement(K.store.state, s);
     const missing = s.matches.filter(mt => mt.stars === null).length;
     const betMt = s.matches.find(mt => mt.bet);
     const fee = k => eur(SR().fee(k, feeDisc(o, k)));
@@ -55,6 +56,9 @@ window.KHW = window.KHW || {};
           <div><small>Wette</small><b>${betMt ? esc(betMt.winner || '–') : '–'}</b>${betMt ? '' : '<span class="muted">keine</span>'}</div>
         </div>
       </div>
+      ${lease ? `<p class="hint">${lease.home ? 'Festpreis Heimathalle' : 'Vertragsmiete'}: <b>${eur(lease.price)}</b>
+        ${o.discount ? `· Mitarbeiterrabatt ${o.discount} % · fällig: <b>${eur(Math.round(lease.price * (100 - o.discount)) / 100)}</b>` : ''}</p>`
+        : '<p class="hint">Keine gültige Hallennutzung reserviert. Bitte in der Card eine Halle auswählen.</p>'}
       <h5>Rabatte</h5>
       <div class="end-discounts">${discSel('venue', `Miete · ${esc(K.mapVenues.venueDetails(s.venue).label)}`)}${discSel('ads', 'Werbung')}${discSel('sponsoring', 'Großes Sponsoring')}</div>
       <h5>Extras</h5>
@@ -122,11 +126,17 @@ window.KHW = window.KHW || {};
   };
 
   /* ───────────── Ablauf ───────────── */
-  function endShow(key, o) {
+  let venueSettling = false;
+  async function endShow(key, o, acceptedLease) {
+    if (venueSettling) return;
     const R = SR();
     let m = K.model;
     const s = m.show(key);
-    if (!s || s.ended || !K.mapVenues.matchesCityBinding(s.venue)) return;
+    if (!s || s.ended) return;
+    const lease = K.venueRental.settlement(K.store.state, s);
+    if (!lease || lease.id !== acceptedLease.id || lease.price !== acceptedLease.price) {
+      K.toast('Die Hallenmiete hat sich geändert. Bitte prüfe die Card.'); return;
+    }
     const title = ui().showTitle(s);
 
     // 1. Sterne (mit Bonus)
@@ -134,7 +144,7 @@ window.KHW = window.KHW || {};
     // 2. Wette
     const bet = R.bet(m, s);
     // 3. Einnahmen und Follower
-    const fin = R.finance(s, m.finance, o);
+    const fin = R.finance(s, m.finance, { ...o, venuePrice: lease.price, venueDeal: lease.id });
     const fol = R.followers(stars.rows, s.type === 'PPV');
     const followerDelta = fol.delta;
     // 4. ELO
@@ -156,32 +166,41 @@ window.KHW = window.KHW || {};
       total: bookings.reduce((t, b) => t + b.amount, 0), sheetTotal: null, statusChanges: [], titleChanges: titles,
     });
 
-    K.store.update(st => {
-      const base = st.shows[key] && st.shows[key].matches ? st.shows[key] : { matches: s.matches.map(mt => ({ type: mt.type, winner: mt.winner, loser: mt.loser, extra: mt.extra, storyline: mt.storyline, stars: mt.stars === null ? '' : mt.stars, bet: mt.bet, notes: mt.notes, marks: mt.marks, title: mt.title })), venue: s.venue, name: s.name };
-      titles.filter(c => !c.defended).forEach(c => { st.titles[c.title] = (st.titles[c.title] || []).concat({ holder: c.to, show: key }); });
-      base.matches.forEach((x, i) => { const r = stars.rows[i]; if (r && r.stars !== null) { x.stars = r.stars; x.bonus = r.bonus > 0; } });
-      st.shows[key] = Object.assign(base, { ended: true });
-      bookings.forEach(b => st.bookings.push(b));
-      st.game.stars = (st.game.stars || 0) + stars.total;
-      st.game.followers = (st.game.followers || 0) + followerDelta;
-      st.game.lastFollowerDelta = followerDelta;
-      st.game.lastStars = stars.total;
-      // ELO samt Verlauf [Woche, ELO, Show] (für die Kurve im Wrestler-Panel); der erste Eintrag hält den Wert davor fest
-      const wk = K.weekIdx(s.date);
-      elo.forEach(c => {
-        const prev = st.wrestlers[c.name] || {}, hist = (prev.eloHist || []).slice();
-        if (!hist.length) hist.push([wk - 1, Math.round(c.from * 10) / 10, null]);
-        hist.push([wk, Math.round(c.to * 10) / 10, key]);
-        st.wrestlers[c.name] = Object.assign({}, prev, { elo: c.to, eloHist: hist.slice(-80) });
-      });
-      // Zeiger auf die aktuelle Show weiterrücken, auch über das Jahresende hinaus (Jahr 5, 6 …)
-      const cur = m.show(m.currentShow);
-      if (isRegular(s) && (!cur || s.sortKey >= cur.sortKey)) st.game.currentShow = nextRegular(m, s);
-      // Einmalige Verträge erlöschen mit dem ersten Auftritt (egal wie oft in dieser Show)
-      const appeared = new Set(s.matches.flatMap(mt => K.participants(mt)).flatMap(n => (m.byName.has(n) ? [n] : (K.teamMembers(m, n) || []))));
-      appeared.forEach(n => { const w = m.byName.get(n); if (w && w.onceContract) st.wrestlers[n] = Object.assign({}, st.wrestlers[n], { onceContract: null }); });
-      st.drafts.endShow = { ads: false, sponsoring: false };
-    });
+    venueSettling = true;
+    try {
+      await K.store.venueTransaction(st => {
+        const actual = { ...s, venue: st.shows[key]?.venue || s.venue };
+        K.venueRental.consume(st, actual, lease);
+        const base = st.shows[key] && st.shows[key].matches ? st.shows[key] : { matches: s.matches.map(mt => ({ type: mt.type, winner: mt.winner, loser: mt.loser, extra: mt.extra, storyline: mt.storyline, stars: mt.stars === null ? '' : mt.stars, bet: mt.bet, notes: mt.notes, marks: mt.marks, title: mt.title })), venue: s.venue, name: s.name };
+        titles.filter(c => !c.defended).forEach(c => { st.titles[c.title] = (st.titles[c.title] || []).concat({ holder: c.to, show: key }); });
+        base.matches.forEach((x, i) => { const r = stars.rows[i]; if (r && r.stars !== null) { x.stars = r.stars; x.bonus = r.bonus > 0; } });
+        st.shows[key] = Object.assign(base, { ended: true });
+        bookings.forEach(b => st.bookings.push(b));
+        st.game.stars = (st.game.stars || 0) + stars.total;
+        st.game.followers = (st.game.followers || 0) + followerDelta;
+        st.game.lastFollowerDelta = followerDelta;
+        st.game.lastStars = stars.total;
+        // ELO samt Verlauf [Woche, ELO, Show] (für die Kurve im Wrestler-Panel); der erste Eintrag hält den Wert davor fest
+        const wk = K.weekIdx(s.date);
+        elo.forEach(c => {
+          const prev = st.wrestlers[c.name] || {}, hist = (prev.eloHist || []).slice();
+          if (!hist.length) hist.push([wk - 1, Math.round(c.from * 10) / 10, null]);
+          hist.push([wk, Math.round(c.to * 10) / 10, key]);
+          st.wrestlers[c.name] = Object.assign({}, prev, { elo: c.to, eloHist: hist.slice(-80) });
+        });
+        // Zeiger auf die aktuelle Show weiterrücken, auch über das Jahresende hinaus (Jahr 5, 6 …)
+        const cur = m.show(m.currentShow);
+        if (isRegular(s) && (!cur || s.sortKey >= cur.sortKey)) st.game.currentShow = nextRegular(m, s);
+        // Einmalige Verträge erlöschen mit dem ersten Auftritt (egal wie oft in dieser Show)
+        const appeared = new Set(s.matches.flatMap(mt => K.participants(mt)).flatMap(n => (m.byName.has(n) ? [n] : (K.teamMembers(m, n) || []))));
+        appeared.forEach(n => { const w = m.byName.get(n); if (w && w.onceContract) st.wrestlers[n] = Object.assign({}, st.wrestlers[n], { onceContract: null }); });
+        st.drafts.endShow = { ads: false, sponsoring: false };
+        st.shows[key].venue = { ...actual.venue, labelAtClose: K.mapVenues.venueDetails(actual.venue).label };
+        st.shows[key].result = { total: result.total, income: fin.income, stars: stars.total };
+        st.game.lastResult = result;
+      }, K.venueRental.guards.concat('shows/' + key));
+    } catch (err) { K.toast(err.message); K.rebuild(); return; }
+    finally { venueSettling = false; }
 
     // 5. Auf- und Abstiege: erst mit den neuen ELO-Werten steht fest, wer wo im Ranking landet.
     K.rebuild();
@@ -190,9 +209,7 @@ window.KHW = window.KHW || {};
     result.statusChanges = changes;
     K.store.update(st => {
       changes.forEach(c => { st.wrestlers[c.name] = Object.assign({}, st.wrestlers[c.name], { status: c.to }); });
-      st.shows[key].venue = { ...s.venue, labelAtClose: K.mapVenues.venueDetails(s.venue).label };
-      st.shows[key].result = { total: result.total, income: fin.income, stars: stars.total };
-      st.game.lastResult = result;
+      if (st.game.lastResult?.showKey === key) st.game.lastResult = result;
     });
     // Postfach: 0–4 neue Einträge (nur Überschriften; die KI schreibt erst beim Öffnen)
     const fresh = K.inbox ? K.inbox.afterShow(K.model, s) : [];
@@ -260,9 +277,10 @@ window.KHW = window.KHW || {};
     if (!b) return;
     const m = K.model, s = m && m.dueShow;
     if (!s) return;
-    if (!K.mapVenues.matchesCityBinding(s.venue)) {
-      K.dialog.alert({ title: 'Bitte Veranstaltungsort ändern', icon: 'location_city',
-        text: 'Die gewählte Halle ist inzwischen an eine andere Stadt gebunden. Wähle in der Card einen passenden Veranstaltungsort, bevor du die Show abrechnest.' });
+    const lease = K.venueRental.settlement(K.store.state, s);
+    if (!lease) {
+      K.dialog.alert({ title: 'Keine gültige Hallennutzung', icon: 'location_city',
+        text: 'Wähle in der Card einen reservierbaren Veranstaltungsort, bevor du die Show abrechnest. Es wird nicht automatisch eine andere Halle berechnet.' });
       return;
     }
     const o = opts(), u = ui();
@@ -280,7 +298,7 @@ window.KHW = window.KHW || {};
     const extras = [o.ads && 'Werbung', o.sponsoring && 'Großes Sponsoring'].filter(Boolean).join(' und ') || 'keine';
     K.dialog.confirm({
       title: `${u.showTitle(s)} beenden?`, icon: 'flag', ok: 'Show beenden',
-      text: `${s.matches.length} Einträge · ${fmt(s.stars, s.stars % 1 ? 1 : 0)} Sterne${missing ? ` (${missing} ohne Sterne)` : ''}\nHalle: ${K.mapVenues.venueDetails(s.venue).label}${s.type === 'PPV' ? ' · PPV' : ''}\nExtras: ${extras}\nRabatt: Miete ${o.discount} %${o.ads ? ` · Werbung ${o.discAds} %` : ''}${o.sponsoring ? ` · Sponsoring ${o.discSponsoring} %` : ''}\n\nDanach ist die Show gesperrt.`,
-    }).then(yes => { if (yes) endShow(s.key, o); });
+      text: `${s.matches.length} Einträge · ${fmt(s.stars, s.stars % 1 ? 1 : 0)} Sterne${missing ? ` (${missing} ohne Sterne)` : ''}\nHalle: ${K.mapVenues.venueDetails(s.venue).label}${s.type === 'PPV' ? ' · PPV' : ''}\nExtras: ${extras}\nMiete: ${eur(lease.price)} vor Rabatt · ${eur(Math.round(lease.price * (100 - o.discount)) / 100)} fällig\nRabatt: Miete ${o.discount} %${o.ads ? ` · Werbung ${o.discAds} %` : ''}${o.sponsoring ? ` · Sponsoring ${o.discSponsoring} %` : ''}\n\nDanach ist die Show gesperrt.`,
+    }).then(yes => { if (yes) endShow(s.key, o, lease); });
   });
 })(window.KHW);

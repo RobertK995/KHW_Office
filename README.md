@@ -364,3 +364,27 @@ französische Mutterland einschließlich Korsika; England wird separat gezeigt,
 Alaska und Hawaii sind als Ausschnitte enthalten.
 
 Test: `node --test tests/map-expansion.test.cjs`.
+
+### Hallenmiete
+
+Unter **Vertrag → Hallenmiete** können Spieler Einzeltermine oder flexible
+Pakete für freigeschaltete Hallen aushandeln. Ein Paket wird pro Show
+abgerechnet, nicht im Voraus bezahlt. In der Card wird eine Nutzung
+reserviert; bei der Abrechnung wird sie verbraucht. Das HK Casino bleibt
+in Köln zum Festpreis aus dem Hallenstamm verfügbar. Bereits abgerechnete
+Shows behalten ihre Daten. Bei einer offenen Show ohne gültige Nutzung
+wird die Abrechnung gestoppt, nicht auf eine andere Halle umgebucht.
+
+Im **Regelwerk → Hallenmiete** stehen Angebotsschwankung, Paketgröße und
+Verhandlungschancen. Über **Listen-Zuordnung → Hallenmiete** lassen sich
+eigene IDB-Listen für positive und negative Bedingungen und Gründe für
+Ersatztermine zuordnen. Ohne zugeordnete Listen werden keine zusätzlichen
+positiven oder negativen Bedingungen gezogen.
+
+**Vor dem Veröffentlichen auf einem bestehenden Supabase-Projekt:**
+[`supabase/hallenmiete.sql`](supabase/hallenmiete.sql) einmal im SQL Editor
+ausführen. Es ergänzt eine Funktion und schreibt keine Spieldaten um.
+Sie vergleicht den gemeinsamen Stand und speichert Reservierung bzw.
+Abrechnung vollständig oder gar nicht. Nach der Veröffentlichung sollten
+beide Spieler die App neu laden. Im lokalen Testmodus ist keine
+SQL-Installation nötig.

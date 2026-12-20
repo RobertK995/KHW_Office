@@ -151,8 +151,8 @@ window.KHW = window.KHW || {};
         return { label: 'Preisklasse ' + (i + 1), price, sold, byAds, byTier, revenue: price * (sold + byAds + byTier) };
       });
       const ticketRevenue = tickets.reduce((s, t) => s + t.revenue, 0);
-      const rentFull = H.rent.base * rentFactor(H.rent, p3);
-      const rent = rentFull * disc;
+      const rentFull = opts.venuePrice ?? H.rent.base * rentFactor(H.rent, p3);
+      const rent = opts.venuePrice === undefined ? rentFull * disc : Math.round(rentFull * disc * 100) / 100;
       const ticketProfit = ticketRevenue - rent;
 
       // Streaming
@@ -201,7 +201,7 @@ window.KHW = window.KHW || {};
       const venueLabel = K.mapVenues?.venueDetails({ ...show.venue, halle: hall }).label || hallLabel(hall);
       return {
         venue: [show.venue.stadt, venueLabel].filter(Boolean).join(' · '), hall: venueLabel, place: show.venue, ppv, ads: !!opts.ads, sponsoring: !!opts.sponsoring,
-        capacity: H.capacity, discount: opts.discount || 0,
+        capacity: H.capacity, venueDeal: opts.venueDeal || null, discount: opts.discount || 0,
         tickets, ticketRevenue, rent, rentFull, rentDiscount: rentFull - rent, ticketProfit,
         stream, streamProfit, merch, merchRevenue, staffCost, merchProfit,
         sponsor, sponsorRevenue, adCosts, adDiscount, adTotal, sponsorProfit,

@@ -233,8 +233,14 @@ window.KHW = window.KHW || {};
 
   K.views.contract = {
     title: 'Vertrag', icon: 'contract',
-    crumb: m => tab(m).person,
-    render,
+    crumb: m => K.state.contractTab === 'venues' ? 'Hallenmiete' : tab(m).person,
+    render(m) {
+      const venues = K.state.contractTab === 'venues';
+      return `<div class="seg rw-tabs" aria-label="Vertragsbereich">
+        <button class="${venues ? '' : 'on'}" data-set="contractTab" data-value="wrestlers" aria-pressed="${!venues}">Wrestler-Verträge</button>
+        <button class="${venues ? 'on' : ''}" data-set="contractTab" data-value="venues" aria-pressed="${venues}">Hallenmiete</button>
+      </div>${venues ? K.renderVenueRental(m) : render(m)}`;
+    },
   };
 
   /* ───────────── Bedienung ───────────── */

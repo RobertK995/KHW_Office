@@ -445,6 +445,9 @@ window.KHW = window.KHW || {};
      Die App zieht nicht aus festen Listennamen, sondern aus Verwendungen („Slots“), z. B. contract.demands.
      Welche Listen eine Verwendung speisen, wird im Admin-Modus in der Listen-Zuordnung festgelegt (db.links). */
   K.IDB_SLOTS = [
+    { id: 'venueRental.positive', area: 'Hallenmiete', label: 'Positive Mietbedingungen', active: true, guess: /^hallenmiete:\s*positiv/i },
+    { id: 'venueRental.negative', area: 'Hallenmiete', label: 'Negative Mietbedingungen', hint: 'Die Gegenleistung zum Mietnachlass (Höhe im Regelwerk).', active: true, guess: /^hallenmiete:\s*negativ/i },
+    { id: 'venueRental.delay', area: 'Hallenmiete', label: 'Begründungen bei Ersatzterminen', active: true, guess: /^hallenmiete:\s*ersatztermin/i },
     { id: 'contract.demands', area: 'Vertrag', label: 'Forderungen', hint: 'Angebot 1 · je nach Einstufung 0–2 Einträge', active: true, guess: /^vertrag:\s*forderung/i },
     { id: 'contract.concessions', area: 'Vertrag', label: 'Zugeständnisse', hint: 'Angebot 2 · ein Eintrag', active: true, guess: /^vertrag:\s*zugest/i },
     { id: 'staff.advantage', area: 'Mitarbeiter', label: 'Vorteile', hint: 'Was ein normaler Mitarbeiter produziert (bisher FS!F)', active: true, guess: /^mitarbeiter:\s*vorteile$/i },
@@ -524,7 +527,7 @@ window.KHW = window.KHW || {};
   }
 
   const postCategories = { mail: 'Mails', meet: 'Termine', news: 'News' };
-  const idbCategoryOrder = ['Mails', 'Termine', 'News', 'Mitarbeiter', 'Vertrag', 'Map', 'Verletzungen', 'Ohne Zuordnung'];
+  const idbCategoryOrder = ['Mails', 'Termine', 'News', 'Mitarbeiter', 'Vertrag', 'Hallenmiete', 'Map', 'Verletzungen', 'Ohne Zuordnung'];
   function slotCategories(slot) {
     if (slot.combo) {
       const combo = (load().combos || []).find(c => c.id === slot.combo);

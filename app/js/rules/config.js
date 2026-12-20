@@ -60,6 +60,9 @@ window.KHW = window.KHW || {};
         vip: [[0, 100], [0, 40]], vipPrice: [249, 199], insurance: [8000, 12000], rent: { base: 100000, offset: 40, grow: 0.45 } },
     },
 
+    /* Hallenmiete: feste Spielregeln; positive / negative Texte liegen im IDB. */
+    venueRental: { swing: 5, maxBundle: 10, delayChance: 20, conditionChance: 65, tradeDiscount: 5, counterMax: 10, counterChance: 70 },
+
     /* Finanzen */
     finance: {
       discounts: [0, 25, 50, 75],               // wählbare Rabattstufen (Store und Veranstaltungsorte)

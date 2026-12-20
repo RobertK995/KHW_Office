@@ -348,16 +348,36 @@ window.KHW = window.KHW || {};
   }
 
   /* ───────────── Editor ───────────── */
+  function rentalPlaces(show) {
+    const state = K.store.state, R = K.venueRental;
+    return K.mapVenues.available(state).map(country => ({
+      ...country, cities: country.cities.map(city => ({
+        ...city, rentalHalls: K.mapVenues.halls(city).map(h => ({ ...h, deals: R.possible(state, show,
+          { countryId: country.id, cityId: city.id, halle: h.id }) })).filter(h => h.deals.length),
+      })).filter(city => city.rentalHalls.length),
+    })).filter(country => country.cities.length);
+  }
+  function rentalLabel(d, show, withPrice = false) {
+    const R = K.venueRental;
+    if (d.home) return 'Heimathalle';
+    const own = R.claimOf(K.store.state, show.key)?.dealId === d.id;
+    const free = R.usage(K.store.state, d).free;
+    const status = d.mode === 'fixed' ? R.weekLabel(d.date) : `${free} von ${d.count} frei`;
+    return `${status}${own ? ' · hier reserviert' : ''}${withPrice ? ' · ' + eur(d.price) + ' pro Show' : ''}`;
+  }
   function editor(m, s, st) {
     const u = ui();
     if (own(s.key) && !own(s.key).matches) ensureOwn(m, s.key);   // z. B. nur die Reihenfolge am Tag war gespeichert
     const o = own(s.key) || { matches: [], venue: s.venue, name: s.name };
     const v = Object.assign({}, SR().DEFAULT_VENUE, o.venue);
     const sel = (id, list, cur, attrs, placeholder) => `<select class="field" id="${id}" ${attrs || ''}>${placeholder ? `<option value="" selected disabled>${esc(placeholder)}</option>` : ''}${list.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x]; return `<option value="${esc(val)}" ${!placeholder && String(val) === String(cur) ? 'selected' : ''}>${esc(lab)}</option>`; }).join('')}</select>`;
-    const available = K.mapVenues.available(K.store.state);
-    const { country, city } = K.mapVenues.selection(v, available);
-    const hallOptions = city ? K.mapVenues.halls(city) : [];
-    const currentHall = hallOptions.some(h => h.id === v.halle);
+    const available = rentalPlaces(s);
+    const pending = st.venuePick?.key === s.key ? st.venuePick.venue : null;
+    const { country, city } = K.mapVenues.selection(pending || v, available);
+    const hallOptions = city?.rentalHalls || [];
+    const currentDeal = !pending && K.venueRental.settlement(K.store.state, s);
+    const currentHall = !!currentDeal && hallOptions.some(h => h.id === v.halle);
+    const dealOptions = currentHall && !currentDeal.home ? K.venueRental.possible(K.store.state, s, v) : [];
     const old = value => value ? `${value} (bisher)` : 'Bitte wählen';
     // Gewinner, Verlierer und Teilnehmer: mehrere Namen mit Komma; Vorschläge aus allen Wrestlern und Teams.
     const inp = (i, f, val, ph, sug, multi) => `<input class="field" id="sm-${i}-${f}" data-sm="${f}" data-i="${i}" value="${esc(val)}" placeholder="${ph}" ${sug ? `data-suggest="${sug}"` : ''} ${multi ? 'data-suggest-multi' : ''} autocomplete="off">`;
@@ -387,10 +407,12 @@ window.KHW = window.KHW || {};
           <label class="ro"><span>Name ${s.type === 'PPV' || s.extra ? '' : '(optional)'}</span><input class="field" id="sv-name" data-sv="name" value="${esc(o.name || '')}" placeholder="${s.type === 'PPV' ? 'Name des PPV' : s.extra ? 'Name des Events' : esc(s.type + ' #' + s.typeIndex)}"></label>
           <label class="ro"><span>Land</span>${sel('sv-land', available.map(c => [c.id, c.name]), country?.id, 'data-sv="land"', !country && old(v.land))}</label>
           <label class="ro"><span>Stadt</span>${sel('sv-stadt', (country?.cities || []).map(c => [c.id, c.name]), city?.id, `data-sv="stadt" ${country ? '' : 'disabled'}`, !city && old(v.stadt))}</label>
-          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze${h.cityId ? ' · nur hier' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(K.mapVenues.venueDetails(v).label))}</label>
+          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze · ${rentalLabel(h.deals[0], s)}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && (pending ? 'Bitte Halle wählen' : old(K.mapVenues.venueDetails(v).label)))}</label>
         </div>
-        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab. ${esc(SR().hallLabel('HK Casino'))} gibt es nur in Köln.
-          ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}</p>
+        ${dealOptions.length > 1 ? `<label class="ro"><span>Mietvertrag für diese Show</span>${sel('sv-lease', dealOptions.map(d => [d.id, rentalLabel(d, s, true)]), currentDeal.id, 'data-sv="lease"')}</label>` : ''}
+        <p class="hint">Nur bestätigte Termine und freie Paketnutzungen stehen zur Wahl. ${esc(SR().hallLabel('HK Casino'))} ist in Köln ohne Vertrag verfügbar.
+          ${!currentHall ? 'Wähle eine passende Halle. Bis dahin bleibt der bisherige Ort gespeichert.' : ''}</p>
+        <a class="btn text sm" href="#contract" data-set="contractTab" data-value="venues">Zur Hallenmiete</a>
         ${sameDay(m, s)}
         <h5>Matches und Segmente <small>${o.matches.length} Einträge · ${starTxt(total) || '0 ★'}</small></h5>
         <div class="table-wrap"><table class="table edit-table"><thead><tr><th>#</th><th>Typ</th><th>Gewinner</th><th>Verlierer</th><th>Teilnehmer</th><th>Storyline</th><th>Wette</th><th>Notizen</th><th></th></tr></thead>
@@ -641,7 +663,7 @@ window.KHW = window.KHW || {};
     }
     else if (t.dataset.sv === 'name') edit(k, o => { o.name = t.value; });
   });
-  document.addEventListener('change', e => {
+  document.addEventListener('change', async e => {
     const t = e.target, st = K.state;
     if (t.id === 'ev-type' && st.addEvent) { st.addEvent.type = t.value; K.render(); return; }
     if (t.id === 'ev-month' && st.addEvent) { st.addEvent.month = Number(t.value); return; }
@@ -655,12 +677,30 @@ window.KHW = window.KHW || {};
       if (['winner', 'loser', 'extra', 'type'].includes(t.dataset.sm) && blockInjured(k, Number(t.dataset.i))) return;
       refreshBet();
     }
-    else if (['land', 'stadt', 'halle'].includes(t.dataset.sv)) {
-      const current = Object.assign({}, SR().DEFAULT_VENUE, own(k).venue);
-      const next = K.mapVenues.change(K.store.state, current, t.dataset.sv, t.value);
-      if (next) edit(k, o => { o.venue = next; });
-      else K.toast('Dieser Ort oder Hallentyp ist nicht verfügbar.');
-      K.rebuild();
+    else if (['land', 'stadt', 'halle', 'lease'].includes(t.dataset.sv)) {
+      const show = K.model.show(k), field = t.dataset.sv, old = show.venue;
+      if (show.ended) { K.toast('Bereits abgerechnete Shows verändern keine Mietbuchungen.'); K.render(); return; }
+      const places = rentalPlaces(show);
+      const selected = st.venuePick?.key === k ? st.venuePick.venue : old;
+      const place = K.mapVenues.selection(selected, places);
+      if (field === 'land' || field === 'stadt') {
+        const country = field === 'land' ? places.find(c => c.id === t.value) : place.country;
+        const city = field === 'stadt' ? country?.cities.find(c => c.id === t.value) : country?.cities[0];
+        if (city) st.venuePick = { key: k, venue: { countryId: country.id, cityId: city.id } };
+        K.render();
+      } else {
+        const hall = field === 'lease' ? old.halle : t.value;
+        const venue = { countryId: place.country?.id, cityId: place.city?.id, halle: hall };
+        if (st.rentSaving) return;
+        st.rentSaving = true;
+        try {
+          await K.store.venueTransaction(next => {
+            K.venueRental.assign(next, show, venue, field === 'lease' ? t.value : undefined);
+          }, K.venueRental.guards.concat('shows/' + k));
+          st.venuePick = null;
+        } catch (err) { K.toast(err.message); }
+        finally { st.rentSaving = false; K.rebuild(); }
+      }
       document.getElementById(t.id)?.focus({ preventScroll: true });
     }
   });

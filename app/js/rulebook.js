@@ -11,6 +11,7 @@ window.KHW = window.KHW || {};
   const SECTIONS = [
     ['contract', 'Vertrag', 'contract'],
     ['halls', 'Hallen', 'stadium'],
+    ['venueRental', 'Hallenmiete', 'contract'],
     ['finance', 'Finanzen', 'payments'],
     ['store', 'Store', 'storefront'],
     ['staff', 'Mitarbeiter', 'engineering'],
@@ -106,6 +107,21 @@ window.KHW = window.KHW || {};
     }).join('');
     return `<section class="card rw-card">${head(S, 'Hallen', 'stadium', `<button class="btn tonal sm" data-rwhall-add>${icon('add')}Halle anlegen</button>`)}
       <div class="card-b"><p class="hint">Für die Abrechnung zählt der Hallentyp. In der Card gilt das Hallenlimit je Stadt (Regelwerk → Map).</p>${items}</div></section>`;
+  }
+
+  function venueRental() {
+    const S = 'venueRental', c = K.venueRental.conf();
+    const pct = (key, label, hint) => row(label, num(S, [key], c[key], { step: 1, min: 0, max: 100 }) + '<span class="unit">%</span>', hint);
+    return `<section class="card rw-card">${head(S, 'Hallenmiete', 'contract')}<div class="card-b rw-rows">
+      ${pct('swing', 'Preisschwankung ±', 'Ausgehend von der Grundmiete. Nach der Zusage bleibt der ausgehandelte Preis fest.')}
+      ${row('Maximale Paketgröße',num(S,['maxBundle'],c.maxBundle,{step:1,min:2,max:100}),'Nutzungen pro flexiblem Paket, ohne Ablaufdatum.')}
+      ${pct('delayChance', 'Chance auf einen Ersatztermin', 'Bei Einzelterminen kann dieselbe Show am selben Wochentag eine Spielwoche später angeboten werden, sofern eine passende Show existiert.')}
+      ${pct('conditionChance', 'Chance auf eine zusätzliche Bedingung', 'Text aus den zugeordneten IDB-Listen.')}
+      ${pct('tradeDiscount', 'Nachlass bei negativer Bedingung', 'Wird auf das erste Angebot angewandt, wenn eine negative Bedingung gezogen wurde.')}
+      ${pct('counterMax', 'Maximaler Preisnachlass im Gegenangebot', 'Bezugswert ist der angebotene Preis pro Show.')}
+      ${pct('counterChance', 'Chance auf Annahme des Gegenangebots', 'Ein Versuch je Angebot. Bei Absage bleibt das ursprüngliche Angebot gültig.')}
+      <p class="hint">Die Miete wird erst beim Showabrechnen fällig. Dort bleibt der Mitarbeiterrabatt wählbar.</p>
+      <a class="btn tonal sm" href="#idbmap" data-set="idbMapCategory" data-value="Hallenmiete">IDB-Listen zuordnen</a></div></section>`;
   }
 
   /* ───────────── Finanzen ───────────── */
@@ -366,7 +382,7 @@ window.KHW = window.KHW || {};
     </div></section>${mapEditor}`;
   }
 
-  const RENDER = { contract, halls, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
+  const RENDER = { contract, halls, venueRental, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
 
   K.views.rules = {
     title: 'Regelwerk', icon: 'rule', adminOnly: true,
@@ -418,7 +434,7 @@ window.KHW = window.KHW || {};
     const el = e.target;
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
-    if ((sec === 'map' || sec === 'halls') && !K.admin?.on) return;
+    if ((sec === 'map' || sec === 'halls' || sec === 'venueRental') && !K.admin?.on) return;
     if (sec === 'halls') {
       K.state.rwHall = path[0];
       if (path[1] === 'mapCityId' && (path[0] === 'HK Casino' || p.v && !K.mapPlacesCatalog().some(c => c.cities.some(city => city.id === p.v)))) { refresh(); return; }
@@ -431,7 +447,7 @@ window.KHW = window.KHW || {};
     }
     if (sec === 'map' && path[0] === 'cityMaxHall' && p.v && !K.mapVenues.regularTypes().some(h => h.id === p.v)) { refresh(); return; }
     if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
-    if (!p.ok || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
+    if (!p.ok || sec === 'venueRental' && (!Number.isSafeInteger(p.v) || !el.checkValidity()) || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
       // Preisart wechseln: fest ↔ abhängig vom Merch (Faktor bleibt erhalten, Standard 12)
       K.conf.edit('store', v => { const it = v[path[0]]; it.dyn = el.value === '' ? null : { merch: Number(el.value), factor: (it.dyn && it.dyn.factor) || 12 }; }, storeBase());
