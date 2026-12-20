@@ -173,14 +173,14 @@
           <dl class="km-facts">${fact(country.id === 'de' ? 'Bundesland' : 'Region', t.state)}</dl>
           <div class="km-detail-list"><h4>Hallen</h4>
             ${!open(g) ? '<p class="hint">Buchbar, sobald das Gebiet freigeschaltet ist.</p>' : ''}
-            <dl class="km-facts">${venues.map(h => fact(h.name, `${K.fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}`)).join('')}</dl>
+            <dl class="km-facts">${venues.map(h => `<div><dt>${h.customName ? `<strong class="km-venue-name">${esc(h.customName)}</strong> <span class="muted">(${esc(h.name)})</span>` : esc(h.name)}</dt><dd>${K.fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}${h.description ? `<br><small>${esc(h.description)}</small>` : ''}</dd></div>`).join('')}</dl>
             ${!venues.length ? '<p class="hint">Keine Hallen hinterlegt.</p>' : ''}
           </div>${back}`;
       } else {
         kind = 'Kontaktperson';
         name = titleOf(t);
         const initials = name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join('');
-        const attempts = rules.forGroup(K.store.state, g.id);
+        const attempts = rules.contactHistory(K.store.state, g);
         const prior = attempts.find(a => a.contact === t.id);
         const quote = rules.quote(g, t.id), blocked = !!prior || open(g);
         const price = prior || (blocked ? null : quote);

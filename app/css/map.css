@@ -68,3 +68,5 @@
 .rw-map-nav .km-legend { justify-content: flex-start; }
 .rw-map-entry { display: grid; gap: 6px; flex: 1; min-width: 0; }
 .rw-map-entry .field { width: 100%; }
+
+.km-venue-name { color: var(--text); font-weight: 700; }

@@ -31,7 +31,7 @@ test('countries have independent groups, pins and SVGs in expansion order', () =
   assert.equal(Array.from(catalog.countries, c => c.name).join(' → '),
     'Deutschland → Frankreich → England → Kanada → Mexiko → Japan → Australien → USA');
   const ids = new Set();
-  assert.deepEqual(Array.from(catalog.countries, c => catalog.countryGroups(c.id).length), [3,3,2,3,4,4,3,5]);
+  assert.deepEqual(Array.from(catalog.countries, c => catalog.countryGroups(c.id).length), [3,3,3,3,4,3,3,5]);
   assert.equal(Array.from(catalog.countries).flatMap(c => Array.from(catalog.countryGroups(c.id))).reduce((n,g) => n + g.cities.length, 0), 108);
   for (const c of catalog.countries.slice(1)) {
     const groups = catalog.countryGroups(c.id);
@@ -84,7 +84,7 @@ test('each country requires all previous areas (even when loaded from a partiall
     assert.equal(rules.countryOpen(state, c.id), true);
     for (const g of countryGroups(c.id)) {
       if (c.id !== 'land-6' && countries[i+1]) assert.equal(rules.countryOpen(state, countries[i+1].id), false);
-      state.map[g.id] = { attempts:[{outcome:'success', mapLayout:2}] };
+      state.map[g.id] = { attempts:[{outcome:'success', mapLayout:3}] };
     }
   }
   assert.ok(countries.every(c => rules.countryOpen(state, c.id)));
@@ -100,7 +100,7 @@ test('old English unlocks and previously earned country access remain valid', ()
     'land-4-gebiet-1': success, 'land-4-gebiet-2': success, 'land-4-gebiet-3': success,
     'land-5-gebiet-1': success, 'land-5-gebiet-2': success, 'land-5-gebiet-3': success,
   };
-  assert.ok(K.mapRules.unlocked(state, K.mapCatalog.countryGroups('land-3')[1]));
+  assert.ok(K.mapRules.unlocked(state, K.mapCatalog.countryGroups('land-3')[2]));
   assert.ok(K.mapRules.countryOpen(state, 'land-6'));
   assert.ok(!K.mapRules.countryOpen(state, 'land-7'));
   assert.ok(!K.mapRules.unlocked(state, K.mapCatalog.countryGroups('land-5')[3]));
@@ -132,7 +132,7 @@ test('Card only offers unlocked Map cities and filters halls by city cutoff, exc
   const french = v.change(state, def, 'land','land-2');
   assert.equal(french.land,'Frankreich');
   assert.equal(french.stadt,'Paris');
-  assert.equal(v.change(state, {...french, halle:'Riesenstadion'}, 'stadt', 'land-2-gebiet-3-stadt-4').halle, 'HK Casino');
+  assert.equal(v.change(state, {...french, halle:'Riesenstadion'}, 'stadt', 'land-2-gebiet-3-stadt-3').halle, 'Sportarena');
   assert.equal(v.change(state, french, 'land','de').stadt, 'Köln');
   assert.equal(v.selection({land:'Deutschland',stadt:'Altstadt',halle:'Riesenstadion'},avail()).city,undefined);
 });
@@ -150,4 +150,75 @@ test('retired contact history remains recorded without counting toward the last 
     assert.equal(r.outcome,i === 2 ? 'success' : 'failure');
   }
   assert.equal(K.mapRules.forGroup(state,g.id).length,4);
+});
+
+test('city hall type caps follow the rulebook and labels are separate from booking IDs', () => {
+  const { K, state, cfg } = fixture(), v = K.mapVenues;
+  const [de] = v.available(state);
+  const city = de.cities.find(c => c.id === 'koeln'), bremen = de.cities.find(c => c.id === 'bremen');
+  const choices = city => Array.from(v.halls(city), h => h.name);
+  cfg.cityCaps.koeln = 1900;
+  assert.equal(v.cityCut(city).legacyCap, 1900);
+  assert.deepEqual(choices(city), ['HK Casino','Sportarena','Besondere Arena','Spezial']);
+  cfg.cityMaxHall = { koeln: 'Stadion', bremen: 'Sportarena' };
+  const key = v.hallKey('Stadion');
+  cfg.cityHallDetails = { koeln: { [key]: { name: 'Bank-Stadion', description: 'Direkt am Ring.' } } };
+  assert.deepEqual(choices(city), ['HK Casino','Sportarena','Besondere Arena','Stadion','Spezial']);
+  assert.deepEqual(choices(bremen), ['Sportarena','Besondere Arena','Spezial']);
+  assert.equal(v.halls(city).find(h => h.name === 'Stadion').label, 'Bank-Stadion (Stadion)');
+  assert.equal(v.halls(city).find(h => h.name === 'Stadion').description, 'Direkt am Ring.');
+  assert.equal(v.change(state, K.rules.show.DEFAULT_VENUE, 'halle', 'Stadion').halle, 'Stadion');
+  assert.equal(v.change(state, K.rules.show.DEFAULT_VENUE, 'stadt', 'bremen').halle, 'Sportarena');
+  K.conf.get('halls').Stadion.capacity = 30000;
+  assert.equal(v.cityCut(city).cap, 30000);
+  cfg.cityMaxHall.koeln = '';
+  assert.equal(v.cityCut(city).cap, 70750);
+  assert.equal(v.cityCut(city).legacyCap, null);
+  for (const country of K.mapPlacesCatalog()) {
+    for (const candidate of country.cities) assert.equal(choices(candidate).includes('HK Casino'), candidate.id === 'koeln');
+  }
+});
+
+test('new English Midlands unlocks independently; a previously earned Canada remains open', () => {
+  const { K, state } = fixture(), g = K.mapCatalog.countryGroups('land-3');
+  const ok = version => ({ attempts: [{ outcome: 'success', mapLayout: version }] });
+  state.map = { gwf: ok(2), 'land-2-gebiet-1': ok(2), 'land-2-gebiet-2': ok(2), 'land-2-gebiet-3': ok(2),
+    'land-3-gebiet-1': ok(2), 'land-3-gebiet-3': ok(2) };
+  assert.equal(K.mapRules.unlocked(state, g[1]), false);
+  assert.equal(K.mapRules.countryOpen(state, 'land-4'), true);
+  state.map['land-3-gebiet-3'] = { attempts: [] };
+  state.map['land-3-gebiet-2'] = ok(3);
+  assert.equal(K.mapRules.unlocked(state, g[2]), false);
+  assert.equal(K.mapRules.countryOpen(state, 'land-4'), false);
+});
+
+test('Japan merges the south and moved French contact attempts stay one-time', () => {
+  const { K, state } = fixture(), [south, central, north] = K.mapCatalog.countryGroups('land-6');
+  assert.match(south.area, /Süden/);
+  assert.ok(south.cities.some(([id, name]) => id === 'land-6-gebiet-4-stadt-1' && name === 'Fukuoka'));
+  assert.equal(central.id, 'land-6-gebiet-2');
+  assert.equal(north.id, 'land-6-gebiet-3');
+  const [se, west, ne] = K.mapCatalog.countryGroups('land-2');
+  assert.ok(ne.cities.some(([, name]) => name === 'Paris'));
+  assert.ok(se.cities.some(([, name]) => name === 'Lyon'));
+  const rennes = west.contacts.find(([, place]) => place === 'Rennes')[0];
+  const previous = { contact: rennes, outcome: 'failure', mapLayout: 2 };
+  state.map = { 'land-2-gebiet-3': { attempts: [previous] }, 'land-6-gebiet-4': { attempts: [{ outcome: 'success' }] } };
+  assert.ok(K.mapRules.unlocked(state, south));
+  assert.equal(K.mapRules.contactHistory(state, west)[0], previous);
+  assert.equal(K.mapRules.attempts(state).length, 2);
+});
+
+test('France still offers a guaranteed contact if every new contact was tried under old borders', () => {
+  const { K, state, model } = fixture(), [, west] = K.mapCatalog.countryGroups('land-2');
+  const moved = west.contacts.find(([, city]) => city === 'Rennes')[0];
+  const tried = contact => ({ contact, outcome: 'failure', mapLayout: 2 });
+  state.map = {
+    gwf: { attempts: [{ outcome: 'success' }] },
+    [west.id]: { attempts: west.contacts.filter(([id]) => id !== moved).map(([id]) => tried(id)) },
+    'land-2-gebiet-3': { attempts: [tried(moved)] },
+  };
+  assert.equal(K.mapRules.contactHistory(state, west).length, 2);
+  assert.equal(K.mapRules.attempt(west, moved, 'Test', model, K.mapRules.quote(west, moved)).outcome, 'success');
+  assert.equal(K.mapRules.attempts(state).filter(a => a.contact === moved).length, 2);
 });

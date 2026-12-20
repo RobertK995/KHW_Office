@@ -15,16 +15,11 @@ NEW = {
             ('San Luis Río Colorado','Sonora',-114.78,32.45)]),
     },
     'JPN': {
-        1: ('Westen', [
+        1: ('Westen und Süden', [
             ('Osaka','Osaka',135.50,34.69,1), ('Hiroshima','Hiroshima',132.46,34.39,2),
-            ('Kochi','Kochi',133.53,33.56,3), ('Himeji','Hyōgo',134.69,34.82,5),
+            ('Kochi','Kochi',133.53,33.56,3), ('Fukuoka','Fukuoka',130.40,33.59,'land-6-gebiet-4-stadt-1'),
         ], [('Okayama','Okayama',133.93,34.66,4), ('Matsuyama','Ehime',132.77,33.84,2),
-             ('Wakayama','Wakayama',135.17,34.23,5)]),
-        4: ('Kyūshū und Okinawa', [
-            ('Fukuoka','Fukuoka',130.40,33.59), ('Kagoshima','Kagoshima',130.56,31.60),
-            ('Kurume','Fukuoka',130.51,33.32), ('Nago','Okinawa',127.98,26.59),
-        ], [('Kumamoto','Kumamoto',130.71,32.80), ('Nagasaki','Nagasaki',129.87,32.75),
-            ('Naha','Okinawa',127.68,26.21)]),
+            ('Naha','Okinawa',127.68,26.21,'land-6-gebiet-4-kontakt-3')]),
     },
     'USA': {
         2: ('Nördliche Mitte', [
@@ -53,11 +48,50 @@ NEW = {
 # Bounds are cartographic gameplay zones, not administrative borders.
 # In these tuples: west, south, east, north.
 RECTS = {
-    'ENG': [(1, (-180,-90,180,52.15)), (3, (-180,52.15,180,90))],
     'MEX': [(1, (-180,-90,180,19.7)), (2, (-180,19.7,180,25.5)),
             (3, (-109.5,25.5,180,90)), (4, (-180,25.5,-109.5,90))],
-    'JPN': [(1, (131.4,-90,180,35.15)), (2, (-180,35.15,180,37.45)),
-            (3, (-180,37.45,180,90)), (4, (-180,-90,131.4,35.15))],
+    'JPN': [(1, (-180,-90,180,35.15)), (2, (-180,35.15,180,37.45)),
+            (3, (-180,37.45,180,90))],
     'USA': [(1, (-180,-90,-111.5,90)), (2, (-111.5,38,-91,90)),
             (3, (-91,38,180,90)), (4, (-111.5,-90,-91,38)), (5, (-91,-90,180,38))],
+}
+
+# Approximate hand-drawn territory boundaries, using longitude/latitude anchor
+# points rather than administrative borders. Shared vertices form a partition.
+FR_WEST = [
+    (1.45, 54), (1.48, 50.20), (1.60, 49.72), (1.51, 49.34),
+    (1.60, 48.82), (1.91, 48.56), (2.37, 48.48), (2.96, 48.55),
+    (3.45, 48.59), (3.25, 48.20), (2.88, 47.20), (3.10, 46.74),
+    (2.62, 46.53), (2.23, 46.27), (2.18, 45.94), (2.45, 45.59),
+    (2.31, 45.27), (1.98, 44.92), (1.65, 44.97), (1.23, 44.43),
+    (0.72, 44.13), (-0.05, 44.02), (-0.52, 43.46), (-1.12, 42.64), (-1.40, 39),
+]
+FR_EAST = [FR_WEST[11], (3.55, 46.44), (4.11, 46.29), (4.65, 46.30),
+           (4.92, 46.00), (5.55, 46.02), (6.20, 46.17), (6.83, 46.14), (11, 46.23)]
+ENG_SOUTH = [(-8, 51.62), (-2.82, 51.69), (-2.38, 51.85), (-1.95, 52.04),
+             (-1.24, 52.04), (-0.76, 52.15), (-0.33, 52.23), (0.13, 52.12),
+             (0.63, 51.99), (1.18, 51.96), (2.8, 51.78)]
+ENG_NORTH = [(-8, 53.38), (-3.22, 53.37), (-2.87, 53.26), (-2.38, 53.29),
+             (-2.14, 53.39), (-2.15, 53.53), (-1.76, 53.53), (-1.24, 53.54),
+             (-0.75, 53.72), (-0.20, 53.78), (0.38, 53.67), (2.8, 53.60)]
+
+MASKS = {
+    'FRA': [
+        (1, FR_WEST[11:] + [(11, 39)] + FR_EAST[:0:-1]),
+        (2, FR_WEST + [(-8, 39), (-8, 54)]),
+        (3, FR_WEST[:12] + FR_EAST[1:] + [(11, 54)]),
+    ],
+    'ENG': [
+        (1, ENG_SOUTH + [(2.8, 48), (-8, 48)]),
+        (2, ENG_NORTH + ENG_SOUTH[::-1]),
+        (3, ENG_NORTH + [(2.8, 57), (-8, 57)]),
+    ],
+}
+
+# France keeps the existing city and contact IDs, even when the new boundary
+# transfers a marker into another territory.
+FR_MARKERS = {
+    1: ('Südosten', ['Marseille', 'Toulouse', 'Lyon', 'Ajaccio'], ['Montpellier', 'Pau', 'Avignon']),
+    2: ('Westen', ['Nantes', 'Bayonne', 'Limoges', 'Saint-Lô'], ['Rennes', 'Poitiers', 'Tours']),
+    3: ('Nordosten', ['Paris', 'Lille', 'Épinal', 'Nevers'], ['Amiens', 'Reims', 'Autun']),
 }

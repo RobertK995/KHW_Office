@@ -13,12 +13,30 @@
   const attempts = state => Object.values(state.map || {}).flatMap(a => a && Array.isArray(a.attempts) ? a.attempts : []);
   const forGroup = (state, id) => ((state.map || {})[id] || {}).attempts || [];
   const successIn = (state, id) => forGroup(state, id).some(a => a.outcome === 'success');
+  const successBefore = (state, id, layout) => forGroup(state, id)
+    .some(a => a.outcome === 'success' && (a.mapLayout || 1) < layout);
+  const contactHistory = (state, group) => {
+    const ids = new Set(group.contacts.map(([id]) => id));
+    const done = attempts(state).filter(a => ids.has(a.contact));
+    if (ids.size && !unlocked(state, group) && [...ids].every(id => done.some(a => a.contact === id))) {
+      // If a border change inherited every contact as already tried, leave
+      // one moved contact available for the guaranteed final attempt.
+      const own = forGroup(state, group.id);
+      const retry = [...ids].reverse().find(id => !own.some(a => a.contact === id));
+      if (retry) return done.filter(a => a.contact !== retry);
+    }
+    return done;
+  };
   const unlocked = (state, group) => group.startOpen || successIn(state, group.id) ||
-    (group.id === 'land-3-gebiet-3' && successIn(state, 'land-3-gebiet-2'));
-  // Old saves had three territories. Countries already earned stay available;
-  // new progress must satisfy all of the new zones.
-  const legacyComplete = (state, id) => ['land-5', 'land-6'].includes(id) &&
-    [1, 2, 3].every(n => forGroup(state, id + '-gebiet-' + n).some(a => a.outcome === 'success' && !a.mapLayout));
+    (group.id === 'land-3-gebiet-3' && successBefore(state, 'land-3-gebiet-2', 3)) ||
+    (group.id === 'land-6-gebiet-1' && successIn(state, 'land-6-gebiet-4'));
+  // Keep the next country open for saves that completed an older layout.
+  function legacyComplete(state, id) {
+    if (id === 'land-3') return successBefore(state, 'land-3-gebiet-1', 3) &&
+      (successBefore(state, 'land-3-gebiet-3', 3) || successBefore(state, 'land-3-gebiet-2', 3));
+    return id === 'land-5' &&
+      [1, 2, 3].every(n => successBefore(state, id + '-gebiet-' + n, 2));
+  }
   function countryOpen(state, id) {
     const catalog = K.mapCatalog;
     const index = catalog.countries.findIndex(c => c.id === id);
@@ -53,7 +71,7 @@
     return { cost: c.minCost + Math.floor(unit * (c.maxCost - c.minCost + 1)), skill: c.skillCost };
   }
   function attempt(group, id, name, model, expected, regionName = group.name) {
-    const state = K.store.state, c = config(), done = forGroup(state, group.id);
+    const state = K.store.state, c = config(), done = contactHistory(state, group);
     if (!countryOpen(state, group.country || 'de')) return { error: 'Dieses Land ist noch gesperrt.' };
     if (unlocked(state, group) || done.some(a => a.contact === id) || !group.contacts.some(x => x[0] === id)) return { error: 'Dieser Kontakt ist nicht mehr verfügbar.' };
     const { cost, skill } = quote(group, id, c);
@@ -62,7 +80,7 @@
     if (Math.round(model.finance.balance * 100) / 100 < cost) return { error: 'Nicht genug Geld für diesen Kontakt.' };
     const left = group.contacts.filter(([key]) => !done.some(a => a.contact === key)).length;
     const result = outcome(c, left === 1, K.rand(100));
-    const rec = { mapLayout: 2, contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
+    const rec = { mapLayout: 3, contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
     if (result !== 'failure') {
       const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model);
       const idea = drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';
@@ -74,7 +92,7 @@
     }
     K.store.update(s => {
       s.map = Object.assign({}, s.map);
-      s.map[group.id] = { attempts: done.concat(rec) };
+      s.map[group.id] = { attempts: forGroup(s, group.id).concat(rec) };
     });
     return rec;
   }
@@ -84,5 +102,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, unlocked, countryOpen, outcome, notices, findNotice, contactName, quote, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, outcome, notices, findNotice, contactName, quote, attempt, deleteNotice };
 })(window.KHW);

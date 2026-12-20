@@ -82,8 +82,8 @@ window.KHW = window.KHW || {};
       const h = H[name], P = (...p) => [name, ...p];
       const body = [
         row('Kapazität', num(S, P('capacity'), h.capacity, { step: 1, min: 0 }), 'Plätze in der Halle'),
-        ['HK Casino', 'Besondere Arena'].includes(name)
-          ? row('Verfügbarkeit', 'Sonderfall: immer verfügbar')
+        name === 'HK Casino' ? row('Verfügbarkeit', 'Nur in Köln, unabhängig vom Hallenlimit')
+          : name === 'Besondere Arena' ? row('Verfügbarkeit', 'Sonderfall: immer verfügbar')
           : row('Sonderfall', check(S, P('mapSpecial'), h.mapSpecial), 'Umgeht das Hallenlimit aller Städte.'),
         row('Ticketpreis Klasse 1', pair(S, P('price'), h.price, ['PPV', 'normal'], { step: 0.01, min: 0 }), 'PPV / normale Show. Klasse 2 kostet das 1,5-Fache, Klasse 3 das Doppelte'),
         row('Preisklasse 3 vorhanden', check(S, P('noClass3'), h.noClass3, true)),
@@ -297,11 +297,24 @@ window.KHW = window.KHW || {};
       ${attrs(S, ['logos', e.id], 'logo')} value="${esc(e.logoValue)}" placeholder="${esc(e.logoDefault || 'https://…')}">`;
     const descriptionField = e => `<textarea class="field area rw-in wide" rows="2" aria-label="${esc(e.kind + ': Beschreibung – ' + e.name)}"
       ${attrs(S, ['descriptions', e.id], 'text')}>${esc(e.text)}</textarea>`;
-    const capField = e => {
-      const v = K.mapVenues.cityCut(e.city);
-      return `<label class="ro"><span>Hallenlimit in Plätzen</span>
-        ${num(S, ['cityCaps', e.id], v.override, { nullable: true, min: 0, step: 1, ph: v.fallback, cls: 'wide' })}
-        <small>Bis einschließlich dieses Werts. Leer = Standard (${fmt(v.fallback)} Plätze). Sonderfälle zählen nicht gegen das Limit.</small></label>`;
+    const hallFields = e => {
+      const venues = K.mapVenues, cut = venues.cityCut(e.city), path = ['cityMaxHall', e.id];
+      const options = [['', `Stadtstandard: ${cut.defaultHall || 'keine regulären Hallen'}`],
+        ...venues.regularTypes().map(h => [h.name, `${h.name} · ${fmt(h.capacity)} Plätze`])];
+      if (cut.legacyCap !== null) options.unshift(['legacy', `Bisheriges Limit: ${fmt(cut.legacyCap)} Plätze`]);
+      const current = cut.legacyCap !== null ? 'legacy' : cut.maxHall;
+      const fields = venues.halls(e.city).map(h => {
+        const base = ['cityHallDetails', e.id, venues.hallKey(h.name)];
+        return `<div class="rw-map-entry"><b>${esc(h.name)} <small>· ${fmt(h.capacity)} Plätze${h.special ? ' · Sonderfall' : ''}</small></b>
+          <input class="field rw-in wide" aria-label="${esc(e.name + ': Name – ' + h.name)}" maxlength="80"
+            ${attrs(S, [...base, 'name'], 'text')} value="${esc(h.customName)}" placeholder="Eigener Hallenname (optional)">
+          <input class="field rw-in wide" aria-label="${esc(e.name + ': Beschreibung – ' + h.name)}" maxlength="200"
+            ${attrs(S, [...base, 'description'], 'text')} value="${esc(h.description)}" placeholder="Kurze Beschreibung (optional)"></div>`;
+      }).join('');
+      return `<div class="rw-map-entry"><label class="ro"><span>Größter Hallentyp</span>
+        ${select(S, path, current, options)}
+        <small>Alle regulären Hallentypen bis zu dieser Größe sind verfügbar. Sonderfälle bleiben davon unabhängig.</small></label>
+        ${fields || '<p class="hint">Keine Hallen hinterlegt.</p>'}</div>`;
     };
     const metadata = e => [
       row('Name', nameField(e), 'Leer = Standardname'),
@@ -312,7 +325,7 @@ window.KHW = window.KHW || {};
       <header class="card-h"><h3>${icon('flag')}${esc(group.name)}: Gebiet</h3></header>
       <div class="card-b rw-rows">
         ${metadata(group)}
-        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}${e.city ? capField(e) : ''}</div>`,
+        ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}${e.city ? hallFields(e) : ''}</div>`,
           e.kind === 'Kontakt' ? 'Name und Profilbild sind optional. Ohne eigenen Namen greift der IDB-Name oder Platzhalter.' : '')).join('')}
       </div>
     </section>`;
@@ -366,6 +379,7 @@ window.KHW = window.KHW || {};
     if (k === 'dyn') return { ok: true, v: raw };
     if (k === 'bool') return { ok: true, v: !!raw };
     if (k === 'boolinv') return { ok: true, v: !raw };
+    if (k === 'text' && el.dataset.rw === 'map') return { ok: true, v: raw };
     if (k === 'text') return { ok: true, v: /^\d+$/.test(raw) && el.tagName === 'SELECT' ? Number(raw) : raw };
     if (k === 'numlistAny') { const l = raw.split(/[;,\s]+/).map(x => Number(x.replace(',', '.'))).filter(x => Number.isFinite(x) && x >= 0); return l.length ? { ok: true, v: l } : { ok: false }; }
     if (k === 'numlist') { const l = raw.split(/[;,\s]+/).map(x => Number(x.replace(',', '.'))).filter(x => Number.isFinite(x) && x >= 0 && x < 100); return { ok: true, v: [...new Set(l)].sort((a, b) => a - b) }; }
@@ -378,6 +392,7 @@ window.KHW = window.KHW || {};
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
     if (sec === 'map' && !K.admin?.on) return;
+    if (sec === 'map' && path[0] === 'cityMaxHall' && p.v && !K.mapVenues.regularTypes().some(h => h.name === p.v)) { refresh(); return; }
     if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
     if (!p.ok || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {

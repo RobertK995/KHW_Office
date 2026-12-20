@@ -26,7 +26,14 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Bausteine ───────────── */
   const starTxt = x => x === null || x === undefined || x === '' ? '' : `${fmt(x, x % 1 ? 1 : 0)} ★`;
-  const venueTxt = v => [v.stadt, v.land].filter(Boolean).join(', ') + (v.halle ? ' · ' + v.halle : '');
+  const displayHall = s => s.ended ? { label: s.venue.halle } : K.mapVenues.venueDetails(s.venue);
+  function venueTxt(s) {
+    const place = esc([s.venue.stadt, s.venue.land].filter(Boolean).join(', '));
+    const { label, customName } = displayHall(s);
+    const hall = customName ? `<strong class="km-venue-name">${esc(customName)}</strong> <span class="muted">(${esc(s.venue.halle)})</span>` : esc(label);
+    return [place, hall].filter(Boolean).join(' · ');
+  }
+
   const shortDate = s => `${K.MONTHS[s.date.month].slice(0, 3)} W${s.date.week}`;
 
   /** Quote und möglicher Gewinn eines Wett-Matches (Planung). */
@@ -195,7 +202,7 @@ window.KHW = window.KHW || {};
     const extra = sel && s.hasContent && s.no !== null ? `<div class="grid g-2 show-extra"><div><h5>Vorschau-Fakten</h5>${u.hypeBlock(s)}</div><div><h5>Wettquoten</h5>${u.oddsBlock(s)}</div></div>` : '';
     return `<section class="card show-item show-${esc(s.type)} ${sel ? 'selected' : ''} is-${s.state}" id="show-${esc(s.key)}" data-set="show" data-value="${esc(s.key)}" data-month="${K.absMonth(s.date)}"${K.seriesStyle(s)}>
       <header class="card-h"><div><h3>${esc(u.showTitle(s))} ${u.showChip(s.type === 'Event' ? '' : s.type, s.seriesLabel, K.seriesStyle(s))}</h3>
-        <small>${esc(u.showSub(s))} · ${esc(venueTxt(s.venue))}</small></div>
+        <small>${esc(u.showSub(s))} · ${venueTxt(s)}</small></div>
         <div class="show-actions">${s.stars ? u.stars(s.stars) : ''}${actions}</div></header>
       <div class="card-b">${infoNote(s)}${body}${extra}</div></section>`;
   }
@@ -244,7 +251,7 @@ window.KHW = window.KHW || {};
     const ppvs = m.shows.filter(s => s.type === 'PPV' && !s.ended).slice(0, 3);
     const main = s => { const x = s.matches.filter(mt => !mt.promo).slice(-1)[0]; return x ? [x.winner || x.loser, x.loser && x.winner ? x.loser : ''].filter(Boolean).join(' vs. ') : ''; };
     const next = ppvs.length ? `<ul class="side-list">${ppvs.map(s => `<li data-set="show" data-value="${esc(s.key)}" data-scroll><span class="date-tag">${esc(shortDate(s))}</span>
-        <div><b>${esc(u.showTitle(s))}</b><small>${s.hasContent ? `${s.matches.length} Einträge${main(s) ? ' · Main Event: ' + esc(main(s)) : ''}` : 'Noch nicht geplant'} · ${esc(s.venue.halle)}</small></div></li>`).join('')}</ul>`
+        <div><b>${esc(u.showTitle(s))}</b><small>${s.hasContent ? `${s.matches.length} Einträge${main(s) ? ' · Main Event: ' + esc(main(s)) : ''}` : 'Noch nicht geplant'} · ${esc(displayHall(s).label)}</small></div></li>`).join('')}</ul>`
       : u.empty('Keine PPVs mehr in diesem Jahr.');
     // Storylines der gewählten (sonst fälligen) Show zuerst; bei PPVs und Events ohne Vorrang
     const cur = m.show(st.show) || m.dueShow, curShow = cur && cur.series ? (cur.seriesLabel || cur.type) : '';
@@ -380,9 +387,9 @@ window.KHW = window.KHW || {};
           <label class="ro"><span>Name ${s.type === 'PPV' || s.extra ? '' : '(optional)'}</span><input class="field" id="sv-name" data-sv="name" value="${esc(o.name || '')}" placeholder="${s.type === 'PPV' ? 'Name des PPV' : s.extra ? 'Name des Events' : esc(s.type + ' #' + s.typeIndex)}"></label>
           <label class="ro"><span>Land</span>${sel('sv-land', available.map(c => [c.id, c.name]), country?.id, 'data-sv="land"', !country && old(v.land))}</label>
           <label class="ro"><span>Stadt</span>${sel('sv-stadt', (country?.cities || []).map(c => [c.id, c.name]), city?.id, `data-sv="stadt" ${country ? '' : 'disabled'}`, !city && old(v.stadt))}</label>
-          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.name, `${h.name} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(v.halle))}</label>
+          <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.name, `${h.label} · ${fmt(h.capacity)} Plätze${h.special ? ' (Sonderfall)' : ''}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && old(v.halle))}</label>
         </div>
-        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab; Sonderfälle sind immer verfügbar.
+        <p class="hint">Nur Orte aus freigeschalteten Gebieten stehen zur Wahl. Hallentypen hängen vom Stadtlimit ab. Das HK Casino gibt es nur in Köln.
           ${!country || !city || !currentHall ? 'Der bisherige Veranstaltungsort bleibt gespeichert, bis du ihn änderst.' : ''}
           ${SR().HALLS[v.halle]?.assumed ? 'Für die Besondere Arena sind die Werte vorläufig angenommen.' : ''}</p>
         ${sameDay(m, s)}

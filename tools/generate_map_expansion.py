@@ -13,12 +13,12 @@ import sys
 from pyproj import Transformer
 import shapefile
 from shapely import coverage_is_valid, coverage_simplify, make_valid, segmentize, set_precision, transform
-from shapely.geometry import Point, box, shape
+from shapely.geometry import Point, Polygon, box, shape
 from shapely.ops import nearest_points, polylabel, unary_union
 
 from generate_map import polygons
 from map_expansion_catalog import CATALOG
-from map_expansion_layout import NEW, RECTS
+from map_expansion_layout import FR_MARKERS, MASKS, NEW, RECTS
 
 
 def project_at(lon, lat):
@@ -74,20 +74,25 @@ def main():
         edges = [lo, *cuts, hi]
         layout = RECTS.get(natural, [(n+1, (lo, -90, hi, 90) if axis == 0 else (-180, lo, 180, hi))
                                      for n, (lo, hi) in enumerate(zip(edges, edges[1:]))])
-        # Include every division crossing on the neighbouring edges so adjacent
-        # polygons still share the same vertices after projection.
-        xs = sorted({v for _, (l, _, r, _) in layout for v in (l, r)})
-        ys = sorted({v for _, (_, b, _, t) in layout for v in (b, t)})
-        bands = {(l,b,r,t): box(l,b,r,t) for l,r in zip(xs,xs[1:]) for b,t in zip(ys,ys[1:])}
-        pieces = []
-        for _, (left, bottom, right, top) in layout:
-            # Project every grid cell first, then merge intra-territory seams.
-            cells = []
-            for (l,b,r,t), band in bands.items():
-                if left <= l and r <= right and bottom <= b and t <= top:
-                    geo = set_precision(area_only(raw.intersection(segmentize(band, 0.25))), 0.0000001)
-                    cells.append(area_only(transform(geo, projection, interleaved=False)))
-            pieces.append(unary_union(cells))
+        def project_area(geom):
+            geo = set_precision(area_only(raw.intersection(segmentize(geom, 0.25))), 0.0000001)
+            return area_only(transform(geo, projection, interleaved=False))
+
+        if natural in MASKS:
+            layout = MASKS[natural]
+            pieces = [project_area(Polygon(mask)) for _, mask in layout]
+            remainder = raw.difference(unary_union([Polygon(mask) for _, mask in layout]))
+            assert remainder.area < 1e-8, f'{name}: uncovered land'
+        else:
+            # Include every division crossing on neighbouring edges.
+            xs = sorted({v for _, (l, _, r, _) in layout for v in (l, r)})
+            ys = sorted({v for _, (_, b, _, t) in layout for v in (b, t)})
+            bands = {(l,b,r,t): box(l,b,r,t) for l,r in zip(xs,xs[1:]) for b,t in zip(ys,ys[1:])}
+            pieces = []
+            for _, (left, bottom, right, top) in layout:
+                cells = [project_area(band) for (l,b,r,t), band in bands.items()
+                         if left <= l and r <= right and bottom <= b and t <= top]
+                pieces.append(unary_union(cells))
         # Shared cuts retain identical vertices in both territories.
         assert coverage_is_valid(pieces), name
         simplified = coverage_simplify(pieces, tolerance=1.5 / scale)
@@ -96,8 +101,14 @@ def main():
         markers = []
         for idx, ((number, _), orig, boundary) in enumerate(zip(layout, pieces, simplified)):
             area, cities, contacts = NEW.get(natural, {}).get(number) or regions[number-1]
-            if natural == 'ENG' and number == 3:
-                area = 'Midlands und Norden'
+            if natural == 'FRA':
+                area, city_names, contact_names = FR_MARKERS[number]
+                def moved(names, column, kind):
+                    by_name = {row[0]: (*row, f'{cid}-gebiet-{n}-{kind}-{i}')
+                               for n, region in enumerate(regions, 1)
+                               for i, row in enumerate(region[column], 1)}
+                    return [by_name[place] for place in names]
+                cities, contacts = moved(city_names, 1, 'stadt'), moved(contact_names, 2, 'kontakt')
             slug = f'{cid}-gebiet-{number}'
             majority = max(polygons(boundary), key=lambda p: p.area)
             result['paths'][slug] = svg(boundary, coords)
@@ -108,7 +119,8 @@ def main():
                      "cities": [], "contacts": []}
             for kind, entries in [('cities', cities), ('contacts', contacts)]:
                 for n, (place, state, lon, lat, *old_number) in enumerate(entries):
-                    key = f'{slug}-{"stadt" if kind == "cities" else "kontakt"}-{old_number[0] if old_number else n+1}'
+                    old_id = old_number[0] if old_number else n + 1
+                    key = old_id if isinstance(old_id, str) else f'{slug}-{"stadt" if kind == "cities" else "kontakt"}-{old_id}'
                     pt = Point(*projection(lon, lat))
                     assert orig.distance(pt) * scale < 3, f'{place} außerhalb {slug} ({orig.distance(pt) * scale:.1f} px)'
                     if not boundary.covers(pt):
