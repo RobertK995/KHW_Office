@@ -95,7 +95,7 @@
         created: model.curWeek, createdText: K.weekText(model.curWeek, model.curYear), who: name,
         title: result === 'success' ? `${regionName}: Gebiet freigeschaltet` : `${regionName}: Eine Überraschung`,
         turns: result === 'success' ? [{ who: 'ki', text: `Eure Anfrage war erfolgreich. Das Gebiet ${regionName} ist jetzt freigeschaltet.`, at: Date.now() }] : [] };
-      if (result === 'surprise') Object.assign(rec.mail, { mapIdea: idea, mapRegion: regionName });
+      if (result === 'surprise') Object.assign(rec.mail, { status: 'open', mapIdea: idea, mapRegion: regionName });
     }
     K.store.update(s => {
       s.map = Object.assign({}, s.map);
