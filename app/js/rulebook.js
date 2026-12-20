@@ -76,12 +76,12 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Hallen ───────────── */
   function halls() {
-    const H = K.conf.get('halls'), S = 'halls';
+    const S = 'halls';
     const used = new Set((K.model ? K.model.shows : []).filter(s => !s.ended).map(s => s.venue && s.venue.halle));
     const cityOptions = [['', 'Keine feste Stadt (Stadtlimit gilt)'], ...K.mapPlacesCatalog().flatMap(country =>
       country.cities.slice().sort((a, b) => a.name.localeCompare(b.name, 'de')).map(city => [city.id, `${country.name} · ${city.name}`]))];
-    const items = Object.keys(H).map(name => {
-      const h = H[name], label = K.rules.show.hallLabel(name), P = (...p) => [name, ...p];
+    const items = K.rules.show.hallTypes().map(h => {
+      const { id: name, name: label } = h, P = (...p) => [name, ...p];
       const body = [
         row('Name', `<input class="field rw-in wide" aria-label="Name des Hallentyps" maxlength="80" ${attrs(S, P('label'), 'hallname')} value="${esc(label)}">`, 'Ändert nur den Namen. Stadtzuordnungen und geplante Shows bleiben verknüpft.'),
         row('Kapazität', num(S, P('capacity'), h.capacity, { step: 1, min: 0 }), 'Plätze in der Halle'),
@@ -148,13 +148,30 @@ window.KHW = window.KHW || {};
   }
   function store() {
     const own = K.conf.get('store'), S = 'store', list = own || storeBase();
-    const rows = list.map((x, i) => `<tr><td>${text(S, [i, 'name'], x.name)}</td><td>${priceCell(S, x, i)}</td>
+    const rows = list.map((x, i) => `<tr data-rwstore-row="${i}"><td class="rw-store-grip"><button class="btn icon drag-h" type="button" aria-label="${esc(x.name + ' verschieben')}" title="Zum Verschieben ziehen oder Pfeil hoch/runter drücken">${icon('drag_indicator')}</button></td><td>${text(S, [i, 'name'], x.name)}</td><td>${priceCell(S, x, i)}</td>
       <td class="c">${check(S, [i, 'discountable'], x.discountable)}</td><td class="c"><button class="btn icon" data-rwstore-del="${i}" title="Artikel löschen">${icon('delete')}</button></td></tr>`).join('');
     return `<section class="card rw-card">${head(S, 'Store-Artikel', 'storefront', `<button class="btn tonal sm" data-rwstore-add>${icon('add')}Artikel</button>`)}<div class="card-b">
       ${own ? '' : '<p class="hint">Noch die Artikel aus der Tabelle. Sobald du etwas änderst, gilt diese Liste.</p>'}
-      <div class="table-wrap"><table class="table rw-table"><thead><tr><th>Artikel</th><th>Preis (€)</th><th class="c">Rabatt möglich</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">Keine Artikel.</td></tr>'}</tbody></table></div>
-      <p class="hint">Gekauft wird auf der Finanzen-Seite per Klick. Artikel ohne „Rabatt möglich“ kosten immer gleich viel.</p></div></section>`;
+      <div class="table-wrap"><table class="table rw-table rw-store-table"><thead><tr><th scope="col" aria-label="Reihenfolge"></th><th>Artikel</th><th>Preis (€)</th><th class="c">Rabatt möglich</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Keine Artikel.</td></tr>'}</tbody></table></div>
+      <p class="hint">Artikel am Griff ziehen, um die Reihenfolge in Finanzen zu ändern. Artikel ohne „Rabatt möglich“ kosten immer gleich viel.</p></div></section>`;
   }
+
+  K.bindRowSort({
+    selector: '.rw-store-table tr[data-rwstore-row]',
+    index: row => Number(row.dataset.rwstoreRow),
+    keyboard: true,
+    move(from, to, byKeyboard) {
+      if (!K.admin?.on || K.state.view !== 'rules' || K.state.rwTab !== 'store') return;
+      const list = K.conf.get('store') || storeBase();
+      if (from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+      K.conf.edit('store', items => {
+        const [item] = items.splice(from, 1);
+        items.splice(to, 0, item);
+      }, list);
+      K.rebuild();
+      if (byKeyboard) document.querySelector(`[data-rwstore-row="${to}"] .drag-h`)?.focus({ preventScroll: true });
+    },
+  });
 
   /* ───────────── Titel ───────────── */
   function titles() {
@@ -516,14 +533,6 @@ window.KHW = window.KHW || {};
     }
   });
   // Titel ein- und ausblenden
-  function validHallName(name, except) {
-    if (!name || name.length > 80) { K.toast('Bitte einen Namen mit 1 bis 80 Zeichen eingeben.'); return false; }
-    const normalized = name.toLocaleLowerCase('de');
-    if (K.rules.show.hallTypes().some(h => h.id !== except && h.name.toLocaleLowerCase('de') === normalized)) {
-      K.toast(`„${name}“ gibt es schon.`); return false;
-    }
-    return true;
-  }
   document.addEventListener('change', e => {
     const el = e.target;
     if (!el.dataset || el.dataset.rwt !== 'vis') return;

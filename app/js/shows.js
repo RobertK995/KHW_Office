@@ -687,41 +687,19 @@ window.KHW = window.KHW || {};
   });
 
   /* ───────────── Editor: Zeilen am Griff ziehen ───────────── */
-  let dragRow = null;
-  document.addEventListener('mousedown', e => {
-    const h = e.target.closest('.edit-table .drag-h');
-    if (h) h.parentElement.draggable = true;
-  });
-  document.addEventListener('dragstart', e => {
-    const tr = e.target.closest && e.target.closest('.edit-table tr[data-row]');
-    if (!tr || !tr.draggable) return;
-    dragRow = Number(tr.dataset.row);
-    tr.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(dragRow));
-  });
-  document.addEventListener('dragover', e => {
-    if (dragRow === null) return;
-    const tr = e.target.closest && e.target.closest('.edit-table tr[data-row]');
-    if (!tr) return;
-    e.preventDefault();
-    const r = tr.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    document.querySelectorAll('.edit-table tr.drop-before, .edit-table tr.drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
-    tr.classList.add(after ? 'drop-after' : 'drop-before');
-  });
-  document.addEventListener('drop', e => {
-    if (dragRow === null) return;
-    const tr = e.target.closest && e.target.closest('.edit-table tr[data-row]');
-    if (!tr) return;
-    e.preventDefault();
-    const to = Number(tr.dataset.row) + (tr.classList.contains('drop-after') ? 1 : 0), from = dragRow, k = key();
-    dragRow = null;
-    if (k !== null && k !== undefined) edit(k, o => { const [x] = o.matches.splice(from, 1); o.matches.splice(to > from ? to - 1 : to, 0, x); });
-    K.rebuild();
-  });
-  document.addEventListener('dragend', () => {
-    dragRow = null;
-    document.querySelectorAll('.edit-table tr').forEach(x => { x.draggable = false; x.classList.remove('dragging', 'drop-before', 'drop-after'); });
+  K.bindRowSort({
+    selector: '.edit-table tr[data-row]',
+    index: row => Number(row.dataset.row),
+    move(from, to) {
+      const k = key();
+      if (k === null || k === undefined) return;
+      edit(k, o => {
+        if (from < 0 || to < 0 || from >= o.matches.length || to >= o.matches.length) return;
+        const [match] = o.matches.splice(from, 1);
+        o.matches.splice(to, 0, match);
+      });
+      K.rebuild();
+    },
   });
 
   // Notizfelder wachsen mit ihrem Inhalt
