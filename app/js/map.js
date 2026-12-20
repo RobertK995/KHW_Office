@@ -99,8 +99,7 @@
   }
   const logoOf = (id, fallback = '') => safeLogo(saved('logos', id)) || fallback;
   const groupName = g => displayName(g.id, g.name);
-  const titleOf = t => t.kind === 'region' ? groupName(t.group) : displayName(t.id,
-    t.kind === 'contact' ? rules.contactName(t.id, t.name) : t.name);
+  const titleOf = t => t.kind === 'region' ? groupName(t.group) : displayName(t.id, t.name);
   const descriptionHTML = (id, fallback) => {
     const value = description(id, fallback);
     return value ? `<p class="km-description">${esc(value)}</p>` : '';
@@ -140,7 +139,7 @@
       ...adminEntry(g.id, g.name, g.description, 'Gebiet', g.logo),
       entries: [
         ...g.cities.map(([id, name, , text]) => ({ ...adminEntry(id, name, text, 'Stadt'), city: cityInfo(targets.get(id)) })),
-        ...g.contacts.map(([id, , name, , text]) => adminEntry(id, rules.contactName(id, name), text, 'Kontakt')),
+        ...g.contacts.map(([id, , name, , text]) => adminEntry(id, name, text, 'Kontakt')),
       ],
     })),
     countryNav, groupNav, safeLogo,

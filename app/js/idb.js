@@ -22,12 +22,35 @@ window.KHW = window.KHW || {};
   }
   /** Neue Startlisten und einmalige Bereinigungen nachziehen (auch für einen Stand, der von Supabase kommt). */
   function prepare() {
+    archiveMapContactLists();
     seed();
     // Einmalig (Wunsch des Nutzers): Postfach-Kombinationen einrichten, dann Listen entfernen, die nirgends genutzt werden.
-    // Entfernte Listen bleiben in db.removed und lassen sich in der Listen-Zuordnung wiederherstellen.
+    // Entfernte Listen bleiben in db.removed und im IDB-Export erhalten.
     // Erst die automatische Zuordnung (links), sonst gälten frisch übernommene Listen als unbenutzt.
     if (!db.cleanup1 && K.IDB_SLOTS) { links(); ensureCombos(); removeUnused(); db.cleanup1 = true; save(); }
     return db;
+  }
+  // The retired contact-name slot is never used again. Archive name lists
+  // unless another slot or a named IDB reference still depends on them.
+  function archiveMapContactLists() {
+    const oldSlot = 'map.names';
+    const oldLink = !!db.links && Object.hasOwn(db.links, oldSlot);
+    const oldGuess = Array.isArray(db.guessed) && db.guessed.includes(oldSlot);
+    const oldIds = new Set(oldLink && Array.isArray(db.links[oldSlot]) ? db.links[oldSlot] : []);
+    const candidates = db.lists.filter(l => oldIds.has(l.id) || /^map:\s*kontaktnamen$/i.test(String(l.name).trim()));
+    if (!oldLink && !oldGuess && !candidates.length) return;
+    if (oldLink) delete db.links[oldSlot];
+    if (oldGuess) db.guessed = db.guessed.filter(slot => slot !== oldSlot);
+    const used = new Set(Object.values(db.links || {}).flatMap(ids => Array.isArray(ids) ? ids : []));
+    const named = new Set(db.lists.flatMap(l => l.entries.flatMap(e =>
+      [...String(e.text).matchAll(/\{liste:name=([^};]+)/g)].map(m => m[1].trim().toLowerCase()))));
+    const retired = candidates.filter(l => !used.has(l.id) && !named.has(String(l.name).trim().toLowerCase()));
+    if (retired.length) {
+      const ids = new Set(retired.map(l => l.id));
+      db.removed = (db.removed || []).filter(l => !ids.has(l.id)).concat(retired.map(l => ({ ...l, removedAt: Date.now() })));
+      db.lists = db.lists.filter(l => !ids.has(l.id));
+    }
+    if (oldLink || oldGuess || retired.length) save();
   }
   /** Startlisten (z. B. Vertragsbedingungen) einmalig übernehmen. Danach gehören sie dem Nutzer: Gelöschtes kommt nicht wieder. */
   function seed() {
@@ -427,7 +450,6 @@ window.KHW = window.KHW || {};
     { id: 'staff.advantage', area: 'Mitarbeiter', label: 'Vorteile', hint: 'Was ein normaler Mitarbeiter produziert (bisher FS!F)', active: true, guess: /^mitarbeiter:\s*vorteile$/i },
     { id: 'staff.advantageRare', area: 'Mitarbeiter', label: 'Vorteile (selten)', hint: 'Was ein seltener Mitarbeiter produziert (bisher FS!G)', active: true, guess: /^mitarbeiter:\s*vorteile\s*\(selten\)/i },
     { id: 'staff.firstName', area: 'Mitarbeiter', label: 'Vornamen', hint: 'Für den Namen neuer Bewerber (bisher IDB!L12)', active: true, guess: /^mitarbeiter:\s*vornamen/i },
-    { id: 'map.names', area: 'Map', label: 'Kontaktnamen', hint: 'Orts-ID vor dem | stehen lassen; danach den Namen pflegen.', active: true, guess: /^map:\s*kontaktnamen$/i },
     { id: 'map.surprise', area: 'Map', label: 'Überraschungsmails', hint: 'Ideen für die KI: Beim ersten Öffnen formuliert sie daraus eine Überraschungsmail ohne Gebietsfreischaltung.', active: true, guess: /^map:\s*überraschungsmails$/i },
     { id: 'staff.lastName', area: 'Mitarbeiter', label: 'Nachnamen', hint: 'Für den Namen neuer Bewerber (bisher IDB!L13)', active: true, guess: /^mitarbeiter:\s*nachnamen/i },
     { id: 'injury.reason', area: 'Verletzungen', label: 'Grund der Verletzung', hint: 'Ein Eintrag, wenn sich ein Wrestler verletzt (Interaktionen oder „Verletzung eintragen“)', active: true, guess: /^verletzung/i },

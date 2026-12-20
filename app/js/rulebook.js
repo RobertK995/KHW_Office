@@ -326,7 +326,7 @@ window.KHW = window.KHW || {};
       <div class="card-b rw-rows">
         ${metadata(group)}
         ${group.entries.map(e => row(`${e.kind}: ${e.name}`, `<div class="rw-map-entry">${nameField(e)}${e.kind === 'Kontakt' ? logoField(e) : ''}${descriptionField(e)}${e.city ? hallFields(e) : ''}</div>`,
-          e.kind === 'Kontakt' ? 'Name und Profilbild sind optional. Ohne eigenen Namen greift der IDB-Name oder Platzhalter.' : '')).join('')}
+          e.kind === 'Kontakt' ? 'Name und Profilbild sind optional. Ohne eigenen Namen erscheint der Platzhalter.' : '')).join('')}
       </div>
     </section>`;
     const mapEditor = `<section class="card rw-card">

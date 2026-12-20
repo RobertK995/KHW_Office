@@ -49,15 +49,6 @@
   const outcome = (v, isLast, roll) => isLast || roll < v.success ? 'success' : roll < v.success + v.surprise ? 'surprise' : 'failure';
   const notices = state => attempts(state).filter(a => a.mail && !a.mailDeleted).map(a => a.mail);
   const findNotice = (state, id) => notices(state).find(mail => mail.id === id);
-  const contactName = (id, fallback) => {
-    const names = K.idbApi && K.idbApi.slotEntries('map.names') || [];
-    const key = id.toLowerCase();
-    for (const e of names) {
-      const i = e.text.indexOf('|');
-      if (i > 0 && e.text.slice(0, i).trim().toLowerCase() === key) return e.text.slice(i + 1).trim() || fallback;
-    }
-    return fallback;
-  };
   // Ein reproduzierbarer Zufallspreis je Kontakt. Beide Spieler sehen denselben
   // Betrag; Aufrufen, Neuladen und der Bestätigungsdialog würfeln nicht neu.
   function quote(group, id, c = config()) {
@@ -102,5 +93,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, outcome, notices, findNotice, contactName, quote, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, outcome, notices, findNotice, quote, attempt, deleteNotice };
 })(window.KHW);
