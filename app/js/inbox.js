@@ -80,6 +80,15 @@ window.KHW = window.KHW || {};
     if (t) return t.slice(0, 3);
     return m.roster.map(w => w.name).filter(x => x.length > 3 && text.includes(x)).slice(0, 2);
   }
+  // The Card-style input can contain individual wrestlers, teams and free text.
+  const meetingNames = text => [...new Set(K.splitNames(text))];
+  const multiMeeting = it => it.kind === 'meet' && it.origin === 'own' && meetingNames(it.who).length > 1;
+  function meetingPeople(m, text) {
+    return [...new Set(meetingNames(text).flatMap(name => {
+      if (m.byName.has(name)) return [name];
+      return K.teamMembers(m, name) || peopleIn(m, name);
+    }))];
+  }
   const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   /** Kombination würfeln (nach Gewicht, nur solche mit verknüpften Listen auf beiden Seiten) und aus beiden Seiten ziehen.
@@ -153,18 +162,21 @@ window.KHW = window.KHW || {};
       ];
     }
     const sys = `${c.system} Antworte mit höchstens ${n} Sätzen.`;
+    const multiple = multiMeeting(it);
+    const contextPeople = multiple ? meetingPeople(m, it.who) : (it.people || []).slice(0, 2);
+    const remember = !multiple && (it.people || []).length;
     const ctx = [`Stand: ${K.MONTHS[m.curDate.month]} Woche ${m.curDate.week}, Jahr ${m.curDate.year}.`,
-      (it.kind === 'news' || it.ctxShow || it.group === 'khw') ? lastShow(m) : '', ...(it.people || []).slice(0, 2).map(p => personCard(m, p))].filter(Boolean).join('\n');
+      (it.kind === 'news' || it.ctxShow || it.group === 'khw') ? lastShow(m) : '', ...contextPeople.map(p => personCard(m, p))].filter(Boolean).join('\n');
     const skillNames = skills(m).map(s => s.name).join(', ');
-    const tags = it.kind === 'news' ? '' : `\nWenn Knight & Hustler reagieren müssen, letzte Zeile: [Probe: 1–2 aus ${skillNames}].${(it.people || []).length ? ` Ändert sich die Haltung von ${it.who} merklich, zusätzlich eine Zeile [Merken: höchstens 8 Wörter].` : ''}`;
+    const tags = it.kind === 'news' ? '' : `\nWenn Knight & Hustler reagieren müssen, letzte Zeile: [Probe: 1–2 aus ${skillNames}].${remember ? ` Ändert sich die Haltung von ${it.who} merklich, zusätzlich eine Zeile [Merken: höchstens 8 Wörter].` : ''}`;
     // In Folgerunden nur der kurze Hinweis (die Liste der Fertigkeiten steht schon in der ersten Nachricht)
-    const tagsShort = it.kind === 'news' ? '' : `\nBei Bedarf wieder [Probe: …]${(it.people || []).length ? ' und [Merken: …]' : ''}.`;
+    const tagsShort = it.kind === 'news' ? '' : `\nBei Bedarf wieder [Probe: …]${remember ? ' und [Merken: …]' : ''}.`;
     const own = it.origin === 'own', first = own ? it.turns[0] : null;
     let task;
     if (it.kind === 'news') task = `Kurzmeldung von ${it.source}: „${it.headline}“. Frech und überzeichnet.`;
     else if (it.kind === 'mail') task = own ? `Knight & Hustler schreiben an ${it.who}: „${first.text}“${rollText(first)}\nSchreibe die Antwortmail von ${it.who}.`
       : `Schreibe die Mail von ${it.whoNote || it.who} an Knight & Hustler. Anliegen: ${it.topic}.${it.tone ? ' Ton: ' + it.tone + '.' : ''} Nur der Mailtext ohne Betreff, mit offener Frage am Ende.`;
-    else task = own ? `Knight & Hustler treffen ${it.who} ${it.place}. Sie beginnen so: „${first.text}“${rollText(first)}\nErzähle knapp, wie ${it.who} reagiert.`
+    else task = own ? `Knight & Hustler treffen ${it.who} ${it.place}. Sie beginnen so: „${first.text}“${rollText(first)}\nErzähle knapp, wie ${it.who} ${multiple ? 'reagieren. Berücksichtige alle Gesprächspartner und ordne ihre Aussagen eindeutig zu' : 'reagiert'}.`
       : `Szene: Treffen ${it.place} mit ${it.whoNote || it.who}.${it.reason ? ' Anlass: ' + it.reason + '.' : ''}${it.tone ? ' Ton: ' + it.tone + '.' : ''} Beschreibe knapp die Lage und ende mit einer Situation, auf die Knight & Hustler reagieren müssen.`;
     const msgs = [{ role: 'user', content: `${ctx}\n${task}${tags}` }];
     // Weitere Runden: KI = assistant, Knight & Hustler = user (mit Würfen und Hinweis aufs Ende)
@@ -245,7 +257,7 @@ window.KHW = window.KHW || {};
         it.turns.push({ who: 'ki', text: p.text, at: Date.now() });
         it.suggest = p.suggest; it.pending = null;
         const who = (it.people || [])[0];
-        if (p.memo && who) { st.memory = st.memory || {}; st.memory[who] = (st.memory[who] || []).concat({ text: p.memo, week: m.curWeek }).slice(-5); }
+        if (p.memo && who && !multiMeeting(it)) { st.memory = st.memory || {}; st.memory[who] = (st.memory[who] || []).concat({ text: p.memo, week: m.curWeek }).slice(-5); }
       });
     } catch (e) {
       edit(id, it => { it.pending = null; it.error = e.message; });
@@ -369,7 +381,7 @@ window.KHW = window.KHW || {};
     const m = K.model, c = CONF();
     const available = futureShows(m);
     if (existing && !available.length) { K.toast('Aktuell gibt es keine zukünftige Show.'); return; }
-    const fields = [{ id: 'who', label: kind === 'mail' ? 'An' : 'Mit wem', value: existing?.who || '', suggest: 'fighters', placeholder: 'Wrestler, Team oder frei, z. B. Sponsor Kölsch-Brauerei' }];
+    const fields = [{ id: 'who', label: kind === 'mail' ? 'An' : 'Mit wem', value: existing?.who || '', suggest: 'fighters', multi: kind === 'meet', placeholder: kind === 'meet' ? 'Wrestler, Teams oder freie Namen (mit Komma trennen)' : 'Wrestler, Team oder frei, z. B. Sponsor Kölsch-Brauerei' }];
     if (kind === 'meet') {
       fields.push({ id: 'place', label: 'Wo', value: existing?.place || 'im Büro', placeholder: 'z. B. an der Bar des HK Casino' });
       const options = available.map(s => [String(s.key), showLabel(s)]);
@@ -382,7 +394,7 @@ window.KHW = window.KHW || {};
       ok: existing ? 'Speichern' : kind === 'meet' ? 'Übernehmen' : `Senden (${c.costOwn} Skillpunkte)`, fields })
       .then(async v => {
         if (!v) return;
-        const now = K.model, who = v.who.trim(), text = v.text.trim();
+        const now = K.model, who = kind === 'meet' ? meetingNames(v.who).join(', ') : v.who.trim(), text = v.text.trim();
         if (!who || !text) { K.toast('Bitte Empfänger und Text angeben.'); return; }
         const place = kind === 'meet' ? v.place.trim() || 'im Büro' : '';
         const title = kind === 'mail' ? `Mail an ${who}` : `Treffen ${place} mit ${who}`;
@@ -390,7 +402,7 @@ window.KHW = window.KHW || {};
         const target = planned ? futureShows(now).find(s => String(s.key) === v.when) : null;
         if (planned && !target) { K.toast('Bitte eine zukünftige Show auswählen.'); return; }
         if (!planned && now.skillPoints < c.costOwn) { K.toast(`Dafür fehlen ${K.fmt(c.costOwn - now.skillPoints)} Skillpunkte.`); return; }
-        const info = { who, whoNote: who, people: peopleIn(now, who), title, place };
+        const info = { who, whoNote: who, people: kind === 'meet' ? meetingPeople(now, who) : peopleIn(now, who), title, place };
         const it = { id: newId(), kind, origin: 'own', status: 'open', created: now.curWeek, createdText: K.weekText(now.curWeek, now.curYear), ...info,
           turns: planned ? [] : [{ who: 'us', text, at: Date.now() }], pending: null, suggest: [] };
         if (planned) it.plan = { showKey: String(target.key), sortKey: target.sortKey, label: showLabel(target), text, revision: newId() };
@@ -437,7 +449,7 @@ window.KHW = window.KHW || {};
         const target = planShow(it, m);
         it.plannedShowKey = it.plan.showKey; it.showKey = it.plan.showKey;
         it.created = K.weekIdx(target.date); it.createdText = dateLabel(target.date);
-        it.people = peopleIn(m, it.who);
+        it.people = meetingPeople(m, it.who);
         it.turns = [{ who: 'us', text: it.plan.text, at: Date.now() }];
         it.pending = claim;
         delete it.plan;
@@ -511,5 +523,5 @@ window.KHW = window.KHW || {};
   const saveDraft = id => { const ta = document.getElementById('ib-text-' + id); if (ta) { K.state.ibDraft = K.state.ibDraft || {}; K.state.ibDraft[id] = ta.value; } };
   document.addEventListener('input', e => { const x = /^ib-text-(.+)$/.exec(e.target.id || ''); if (x) saveDraft(x[1]); });
 
-  K.inbox = { afterShow, generate, buildMessages, items, DEVICE, planStatus };
+  K.inbox = { afterShow, generate, buildMessages, items, DEVICE, planStatus, meetingPeople };
 })(window.KHW);
