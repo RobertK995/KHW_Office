@@ -881,6 +881,7 @@ a.chip.hurt-chip.big, a.chip.away-chip.big { display: inline-flex; margin: 0 6px
 .ib-list li > div { flex: 1; min-width: 0; } .ib-list li b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ib-list li small { color: var(--muted); font-size: 12px; }
 .ib-list li.unread b { font-weight: 700; } .ib-list li:hover { background: var(--surface-2); } .ib-list li.active { background: var(--accent-soft); }
 .ib-list li .chip { margin: 0; flex: none; } .ib-list .ib-del { width: 30px; height: 30px; opacity: 0; flex: none; } .ib-list li:hover .ib-del { opacity: 1; } .ib-del .ms { font-size: 18px; }
+.ib-list li.ib-planned { cursor: default; color: var(--muted); } .ib-list li.ib-planned:hover { background: transparent; } .ib-planned .ib-plan-action { flex: none; width: 28px; height: 28px; } .ib-planned .ib-plan-action .ms { font-size: 18px; }
 .ib-detail .card-h small { color: var(--muted); font-size: 12px; } .ib-actions { display: inline-flex; align-items: center; gap: 4px; }
 .ib-detail .thread { margin-bottom: 12px; }
 .bubble.typing .dots { display: inline-flex; gap: 4px; margin: 4px 0; } .bubble.typing .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: ibdot 1s infinite; }

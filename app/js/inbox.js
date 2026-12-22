@@ -36,14 +36,32 @@ window.KHW = window.KHW || {};
   const stored = (st, id) => (st.inbox || []).find(x => x.id === id) || K.mapRules?.findNotice(st, id);
   const edit = (id, fn) => K.store.update(st => { const it = stored(st, id); if (it) fn(it, st); });
   const CONF = () => Object.assign(K.conf.defaults('inbox'), K.conf.get('inbox') || {});
-  const spendSkill = n => K.store.update(st => { st.game.skillPoints = (st.game.skillPoints || 0) - n; });
   const skills = m => (m.interaction && m.interaction.skills || []).filter(s => s.name);
+  // Plans are stored in the shared inbox, but are not conversations until started.
+  const planShow = (it, m) => it.plan && m?.shows.find(s => String(s.key) === it.plan.showKey);
+  const planStatus = (it, m) => {
+    if (!it.plan) return '';
+    const target = planShow(it, m);
+    if (!target) return 'missing';
+    return target.ended || target.state === 'current' || target === m.dueShow ? 'due' : 'future';
+  };
+  const inactivePlan = (it, m) => !!it.plan && planStatus(it, m) !== 'due';
+  const futureShows = m => m.shows.filter(s => !s.ended && s.state === 'future');
+  const dateLabel = d => [K.MONTHS[d.month] + ', Woche ' + d.week, K.WEEKDAYS[d.dow], 'Jahr ' + d.year].filter(Boolean).join(' · ');
+  const showLabel = s => K.ui.showTitle(s) + ' · ' + dateLabel(s.date);
+  const planLabel = (it, m) => {
+    const target = planShow(it, m);
+    return target ? showLabel(target) : (it.plan.label || 'Show') + ' · Show nicht mehr verfügbar';
+  };
+  const needsReply = it => it.origin === 'map' ? awaitsMapReply(it) : !closed(it) &&
+    (!it.turns.length || (it.plannedShowKey && it.turns.at(-1)?.who === 'us'));
+
 
   /** Anzahl ungelesener Einträge je Seite (für die Zahl in der Navigation). */
   K.navBadge = view => {
     const kind = KIND_OF[view]; if (!kind) return 0;
     const r = readSet();
-    return items().filter(x => x.kind === kind && !r.has(x.id)).length;
+    return items().filter(x => x.kind === kind && !inactivePlan(x, K.model) && !r.has(x.id)).length;
   };
 
   /* ───────────── Zutaten aus dem IDB ───────────── */
@@ -206,12 +224,12 @@ window.KHW = window.KHW || {};
     K.rebuild();
   }
 
-  async function generate(id) {
+  async function generate(id, priorClaim) {
     const m = K.model, it0 = find(id);
-    if (!m || !it0) return;
+    if (!m || !it0 || it0.plan) return;
     if (it0.origin === 'map') return generateMapMail(id, m, it0);
-    let claimed = false;
-    K.store.update(st => {
+    let claimed = !!priorClaim && it0.pending?.by === priorClaim.by && it0.pending?.at === priorClaim.at;
+    if (!priorClaim) K.store.update(st => {
       const it = (st.inbox || []).find(x => x.id === id);
       if (!it) return;
       if (it.pending && it.pending.by !== DEVICE && Date.now() - it.pending.at < LOCK_MS) return;   // jemand anderes schreibt gerade
@@ -250,21 +268,25 @@ window.KHW = window.KHW || {};
   const LABEL = { news: ['News', 'newspaper'], mail: ['Mails', 'mail'], meet: ['Termine', 'event'] };
   // Chat-Look (skins.js): runde Kürzel mit fester Farbe je Absender
   const chatAva = name => K.skin && K.skin('chat') ? `<span class="chat-ava" style="--h:${K.skinHash(name) % 360}">${esc(String(name || '?').replace(/[^A-Za-zÄÖÜäöü ]/g, '').split(/\s+/).filter(Boolean).map(x => x[0]).slice(0, 2).join('').toUpperCase() || '?')}</span>` : '';
-  function itemRow(it, sel, read) {
+  function itemRow(it, sel, read, m) {
+    if (inactivePlan(it, m)) return `<li class="ib-planned"><div><b>${esc(it.title)}</b><small>${esc(planLabel(it, m))}</small></div><span class="chip outline">Geplant</span>
+      <button class="btn icon ib-plan-action" data-ib="edit-plan" data-id="${esc(it.id)}" title="Termin bearbeiten" aria-label="Termin bearbeiten">${icon('edit')}</button>
+      <button class="btn icon ib-plan-action" data-ib="cancel-plan" data-id="${esc(it.id)}" title="Termin absagen" aria-label="Termin absagen">${icon('event_busy')}</button></li>`;
     const state = it.pending ? '<span class="chip outline ib-busy">schreibt …</span>' : !read.has(it.id) ? '<span class="chip accent">neu</span>' : closed(it) ? '<span class="chip outline">abgeschlossen</span>' : '';
-    const sub = [it.createdText, it.kind === 'news' ? it.source : it.origin === 'own' ? 'von euch' : it.origin === 'map' ? it.who : ''].filter(Boolean).join(' · ');
+    const sub = [it.plan ? planLabel(it, m) : it.createdText, it.kind === 'news' ? it.source : it.origin === 'own' ? 'von euch' : it.origin === 'map' ? it.who : ''].filter(Boolean).join(' · ');
     return `<li class="${sel ? 'active' : ''} ${read.has(it.id) ? '' : 'unread'}" data-ib="open" data-id="${esc(it.id)}">${it.kind === 'mail' ? chatAva(it.who) : ''}<div><b>${esc(it.title)}</b><small>${esc(sub)}</small></div>${state}
       <button class="btn icon ib-del" data-ib="del" data-id="${esc(it.id)}" title="Löschen">${icon('delete')}</button></li>`;
   }
   function detail(m, st, it) {
     const u = K.ui, c = CONF();
-    if (!it) return u.card('', u.empty('Links einen Eintrag wählen. Erst beim Öffnen schreibt die KI den Inhalt.'));
+    if (!it || inactivePlan(it, m)) return u.card('', u.empty('Links einen Eintrag wählen. Erst beim Öffnen schreibt die KI den Inhalt.'));
+    if (it.plan) return u.card('Termin ist bereit', u.empty('Klicke links auf den Termin, um ihn zu starten.'));
     const label = t => (t.who === 'ki' ? (it.kind === 'news' ? it.source : it.who) : 'Knight & Hustler');
     const showRolls = (t, i) => t.rolls && t.rolls.length && it.turns[i + 1] ? `<div class="ib-rolls">${t.aspect ? '<span class="chip outline">Aspekt</span>' : ''}${t.rolls.map(r => u.resChip ? `<span class="ib-roll">${esc(r.name)} ${u.resChip(r.result)}</span>` : '').join('')}</div>` : '';
     const thread = it.turns.map((t, i) => `<div class="bubble ${t.who === 'ki' ? 'gm' : 'me'}"><small>${esc(label(t))}</small>${K.nl(t.text)}${showRolls(t, i)}</div>`).join('');
     const busy = it.pending ? `<div class="bubble gm typing"><small>${esc(it.kind === 'news' ? it.source : it.who)}</small><span class="dots"><i></i><i></i><i></i></span>${it.pending.by === DEVICE ? '' : '<em>wird gerade für alle geschrieben …</em>'}</div>` : '';
     const err = it.error ? `<div class="notice">${icon('error')}<div><b>Keine Antwort</b><span>${esc(it.error)}</span></div><button class="btn tonal sm" data-ib="retry" data-id="${esc(it.id)}">Erneut versuchen</button></div>` : '';
-    const empty = (it.origin === 'map' ? awaitsMapReply(it) : !it.turns.length) && !it.pending && !it.error ? `<button class="btn primary" data-ib="retry" data-id="${esc(it.id)}">${icon('auto_awesome')}Inhalt laden</button>` : '';
+    const empty = needsReply(it) && !it.pending && !it.error ? `<button class="btn primary" data-ib="retry" data-id="${esc(it.id)}">${icon('auto_awesome')}Inhalt laden</button>` : '';
     // Antworten (Mail) bzw. Handeln (Termin): Fertigkeiten pro Nachricht frei wählbar, Vorschlag der KI vorausgewählt
     const last = it.turns[it.turns.length - 1];
     let composer = '';
@@ -320,12 +342,14 @@ window.KHW = window.KHW || {};
       title: LABEL[kind][0], icon: LABEL[kind][1],
       render(m, st) {
         const all = items().filter(x => x.kind === kind).slice().reverse(), read = readSet();
+        const active = all.filter(x => !inactivePlan(x, m)), planned = all.filter(x => inactivePlan(x, m))
+          .sort((a,b) => (planShow(a,m)?.sortKey ?? a.plan.sortKey) - (planShow(b,m)?.sortKey ?? b.plan.sortKey));
         st.ibSel = st.ibSel || {};
-        const sel = all.find(x => x.id === st.ibSel[kind]) || null;
+        const sel = active.find(x => x.id === st.ibSel[kind]) || null;
         const c = CONF();
         const bar = kind === 'news' ? '' : `<div class="toolbar"><button class="btn tonal" data-ib="new" data-kind="${kind}">${icon(kind === 'mail' ? 'edit' : 'event_available')}${kind === 'mail' ? 'Neue Mail' : 'Neuer Termin'}</button>
-          <small class="muted">kostet ${c.costOwn} Skillpunkte · Antworten sind frei</small></div>`;
-        const list = all.length ? `<ul class="ib-list">${all.map(it => itemRow(it, sel && it.id === sel.id, read)).join('')}</ul>` : K.ui.empty(kind === 'news' ? 'Noch keine News.' : kind === 'mail' ? 'Keine Mails.' : 'Keine Termine.');
+          <small class="muted">kostet ${c.costOwn} Skillpunkte${kind === 'meet' ? ' beim Start' : ''} · Antworten sind frei</small></div>`;
+        const list = all.length ? `<ul class="ib-list">${active.map(it => itemRow(it, sel && it.id === sel.id, read, m)).join('')}${planned.map(it => itemRow(it, false, read, m)).join('')}</ul>` : K.ui.empty(kind === 'news' ? 'Noch keine News.' : kind === 'mail' ? 'Keine Mails.' : 'Keine Termine.');
         let left = `<section class="card"><div class="card-b">${list}</div></section>`, right = detail(m, st, sel);
         // Looks (skins.js): geöffnete News als Nachrichtenseite, Mails als Chat-Programm
         if (kind === 'news' && sel) right = press(sel, right);
@@ -341,27 +365,89 @@ window.KHW = window.KHW || {};
   K.NAV.splice(ablage < 0 ? K.NAV.length : ablage, 0, ['Postfach', ['news', 'mails', 'meets']]);
 
   /* ───────────── Bedienung ───────────── */
-  function newOwn(kind) {
+  function newOwn(kind, existing = null) {
     const m = K.model, c = CONF();
-    const fields = [{ id: 'who', label: kind === 'mail' ? 'An' : 'Mit wem', suggest: 'fighters', placeholder: 'Wrestler, Team oder frei, z. B. Sponsor Kölsch-Brauerei' }];
-    if (kind === 'meet') fields.push({ id: 'place', label: 'Wo', value: 'im Büro', placeholder: 'z. B. an der Bar des HK Casino' });
-    fields.push({ id: 'text', label: kind === 'mail' ? 'Eure Mail' : 'So beginnt ihr', type: 'textarea', rows: 4 });
-    K.dialog.form({ title: kind === 'mail' ? 'Neue Mail' : 'Neuer Termin', icon: kind === 'mail' ? 'edit' : 'event_available', ok: `Senden (${c.costOwn} Skillpunkte)`, fields })
-      .then(v => {
+    const available = futureShows(m);
+    if (existing && !available.length) { K.toast('Aktuell gibt es keine zukünftige Show.'); return; }
+    const fields = [{ id: 'who', label: kind === 'mail' ? 'An' : 'Mit wem', value: existing?.who || '', suggest: 'fighters', placeholder: 'Wrestler, Team oder frei, z. B. Sponsor Kölsch-Brauerei' }];
+    if (kind === 'meet') {
+      fields.push({ id: 'place', label: 'Wo', value: existing?.place || 'im Büro', placeholder: 'z. B. an der Bar des HK Casino' });
+      const options = available.map(s => [String(s.key), showLabel(s)]);
+      if (!existing) options.unshift(['now', 'Sofort starten']);
+      const when = existing && options.some(([key]) => key === existing.plan.showKey) ? existing.plan.showKey : options[0][0];
+      fields.push({ id: 'when', label: 'Wann', type: 'select', options, value: when, hint: 'Geplante Termine kosten erst beim Start Skillpunkte und lösen vorher keine KI-Anfrage aus.' });
+    }
+    fields.push({ id: 'text', label: kind === 'mail' ? 'Eure Mail' : 'So beginnt ihr', type: 'textarea', rows: 4, value: existing?.plan?.text || '' });
+    K.dialog.form({ title: existing ? 'Termin bearbeiten' : kind === 'mail' ? 'Neue Mail' : 'Neuer Termin', icon: kind === 'mail' ? 'edit' : 'event_available',
+      ok: existing ? 'Speichern' : kind === 'meet' ? 'Übernehmen' : `Senden (${c.costOwn} Skillpunkte)`, fields })
+      .then(async v => {
         if (!v) return;
-        const who = v.who.trim(), text = v.text.trim();
+        const now = K.model, who = v.who.trim(), text = v.text.trim();
         if (!who || !text) { K.toast('Bitte Empfänger und Text angeben.'); return; }
-        if (m.skillPoints < c.costOwn) { K.toast(`Dafür fehlen ${K.fmt(c.costOwn - m.skillPoints)} Skillpunkte.`); return; }
-        const it = { id: newId(), kind, origin: 'own', status: 'open', created: m.curWeek, createdText: K.weekText(m.curWeek, m.curYear), who, whoNote: who, people: peopleIn(m, who),
-          title: kind === 'mail' ? `Mail an ${who}` : `Treffen ${v.place.trim() || 'im Büro'} mit ${who}`, place: v.place ? v.place.trim() || 'im Büro' : '',
-          turns: [{ who: 'us', text, at: Date.now() }], pending: null, suggest: [] };
-        spendSkill(c.costOwn);
-        K.store.update(st => { st.inbox = (st.inbox || []).concat(it); });
-        markRead(it.id);
-        K.state.ibSel = Object.assign({}, K.state.ibSel, { [kind]: it.id });
-        K.rebuild();
-        generate(it.id);
+        const place = kind === 'meet' ? v.place.trim() || 'im Büro' : '';
+        const title = kind === 'mail' ? `Mail an ${who}` : `Treffen ${place} mit ${who}`;
+        const planned = kind === 'meet' && v.when !== 'now';
+        const target = planned ? futureShows(now).find(s => String(s.key) === v.when) : null;
+        if (planned && !target) { K.toast('Bitte eine zukünftige Show auswählen.'); return; }
+        if (!planned && now.skillPoints < c.costOwn) { K.toast(`Dafür fehlen ${K.fmt(c.costOwn - now.skillPoints)} Skillpunkte.`); return; }
+        const info = { who, whoNote: who, people: peopleIn(now, who), title, place };
+        const it = { id: newId(), kind, origin: 'own', status: 'open', created: now.curWeek, createdText: K.weekText(now.curWeek, now.curYear), ...info,
+          turns: planned ? [] : [{ who: 'us', text, at: Date.now() }], pending: null, suggest: [] };
+        if (planned) it.plan = { showKey: String(target.key), sortKey: target.sortKey, label: showLabel(target), text, revision: newId() };
+        try {
+          if (existing) {
+            await K.store.venueTransaction(st => {
+              const entry = stored(st, existing.id);
+              if (!entry?.plan || !inactivePlan(entry, K.model) || JSON.stringify(entry.plan) !== JSON.stringify(existing.plan)) throw new Error('Der Termin wurde inzwischen geändert.');
+              Object.assign(entry, info, { plan: it.plan });
+            });
+          } else if (planned) {
+            K.store.update(st => { st.inbox = (st.inbox || []).concat(it); });
+          } else {
+            K.store.update(st => { st.game.skillPoints = (st.game.skillPoints || 0) - c.costOwn; st.inbox = (st.inbox || []).concat(it); });
+            markRead(it.id);
+            K.state.ibSel = Object.assign({}, K.state.ibSel, { [kind]: it.id });
+          }
+          K.rebuild();
+          if (!planned) generate(it.id);
+          else K.toast(existing ? 'Termin geändert' : 'Termin geplant');
+        } catch (e) { K.toast(e.message); K.rebuild(); }
       });
+  }
+  async function cancelPlan(it) {
+    if (!await K.dialog.confirm({ title: 'Termin absagen?', icon: 'event_busy', ok: 'Absagen', danger: true, text: it.title + '\nDer geplante Termin wird für beide Spieler entfernt.' })) return;
+    try {
+      await K.store.venueTransaction(st => {
+        const entry = stored(st, it.id);
+        if (!entry?.plan || !inactivePlan(entry,K.model) || JSON.stringify(entry.plan) !== JSON.stringify(it.plan)) throw new Error('Der Termin wurde inzwischen geändert.');
+        st.inbox = (st.inbox || []).filter(x => x.id !== it.id);
+      });
+    } catch (e) { K.toast(e.message); }
+    K.rebuild();
+  }
+  // Atomic start, so both players cannot pay for or start the same appointment twice.
+  async function startPlan(id) {
+    const claim = { by: DEVICE, at: Date.now() }, c = CONF();
+    try {
+      await K.store.venueTransaction(st => {
+        const it = stored(st, id), m = K.model;
+        if (!it?.plan || planStatus(it, m) !== 'due') throw new Error('Der Termin ist noch nicht verfügbar oder wurde bereits gestartet.');
+        const actualSkill = m.skillPoints + (st.game.skillPoints || 0) - (K.store.state.game.skillPoints || 0);
+        if (actualSkill < c.costOwn) throw new Error(`Dafür fehlen ${K.fmt(c.costOwn - actualSkill)} Skillpunkte.`);
+        const target = planShow(it, m);
+        it.plannedShowKey = it.plan.showKey; it.showKey = it.plan.showKey;
+        it.created = K.weekIdx(target.date); it.createdText = dateLabel(target.date);
+        it.people = peopleIn(m, it.who);
+        it.turns = [{ who: 'us', text: it.plan.text, at: Date.now() }];
+        it.pending = claim;
+        delete it.plan;
+        st.game.skillPoints = (st.game.skillPoints || 0) - c.costOwn;
+      });
+      markRead(id);
+      K.state.ibSel = Object.assign({}, K.state.ibSel, { meet: id });
+      K.rebuild();
+      generate(id, claim);
+    } catch(e) { K.toast(e.message); K.rebuild(); }
   }
 
   document.addEventListener('click', e => {
@@ -374,12 +460,18 @@ window.KHW = window.KHW || {};
       if (!it) return;
       K.dialog.confirm({ title: `${it.title} löschen?`, icon: 'delete', danger: true, ok: 'Löschen', text: 'Der Eintrag verschwindet für alle.' })
         .then(yes => { if (yes) { K.store.update(s => { if (it.origin === 'map') K.mapRules.deleteNotice(s, id); else s.inbox = (s.inbox || []).filter(x => x.id !== id); }); K.rebuild(); } });
+    } else if (act === 'edit-plan' && it?.plan && inactivePlan(it, K.model)) {
+      newOwn('meet', it);
+    } else if (act === 'cancel-plan' && it?.plan && inactivePlan(it, K.model)) {
+      cancelPlan(it);
     } else if (act === 'open' && it) {
+      if (inactivePlan(it, K.model)) return;
+      if (it.plan) { startPlan(id); return; }
       st.ibSel = Object.assign({}, st.ibSel, { [it.kind]: id });
       markRead(id);
       K.render();
       // Erst beim Öffnen schreibt die KI – nur wenn es noch keinen Inhalt gibt und niemand anderes gerade schreibt
-      if ((it.origin === 'map' ? awaitsMapReply(it) : !it.turns.length) && !it.error && !(it.pending && Date.now() - it.pending.at < LOCK_MS)) generate(id);
+      if (needsReply(it) && !it.error && !(it.pending && Date.now() - it.pending.at < LOCK_MS)) generate(id);
     } else if (act === 'retry' && it) generate(id);
     else if (act === 'new') newOwn(b.dataset.kind);
     else if (act === 'skill' && it) {
@@ -419,5 +511,5 @@ window.KHW = window.KHW || {};
   const saveDraft = id => { const ta = document.getElementById('ib-text-' + id); if (ta) { K.state.ibDraft = K.state.ibDraft || {}; K.state.ibDraft[id] = ta.value; } };
   document.addEventListener('input', e => { const x = /^ib-text-(.+)$/.exec(e.target.id || ''); if (x) saveDraft(x[1]); });
 
-  K.inbox = { afterShow, generate, buildMessages, items, DEVICE };
+  K.inbox = { afterShow, generate, buildMessages, items, DEVICE, planStatus };
 })(window.KHW);
