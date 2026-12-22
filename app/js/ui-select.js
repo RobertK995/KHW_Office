@@ -73,18 +73,22 @@ window.KHW = window.KHW || {};
   document.addEventListener('mousedown', e => {
     const item = e.target.closest('.dd-item');
     if (item && menu && menu.contains(item)) { e.preventDefault(); pick(Number(item.dataset.i)); return; }
-    if (menu && !menu.contains(e.target) && !(owner && owner.anchor.contains(e.target))) close();
+    if (menu && !menu.contains(e.target) && !(owner && (owner.anchor.contains(e.target) ||
+      [...(owner.anchor.labels || [])].some(label => label.contains(e.target))))) close();
   });
   window.addEventListener('resize', place);
   document.addEventListener('scroll', e => { if (menu && e.target !== owner.anchor && !menu.contains(e.target)) close(); }, true);
 
   /* ───────────── Auswahlfelder ───────────── */
   const labelOf = sel => { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ''; };
+  let selectId = 0;
   function enhance(sel) {
     if (sel.dataset.dd) return;
     sel.dataset.dd = '1';
+    const labels = [...(sel.labels || [])];
     const b = document.createElement('button');
     b.type = 'button';
+    do { b.id = 'khw-dd-' + (++selectId); } while (document.getElementById(b.id));
     b.className = sel.className + ' dd';
     if (sel.title) b.title = sel.title;
     if (sel.disabled) b.disabled = true;
@@ -93,13 +97,19 @@ window.KHW = window.KHW || {};
     sel._dd = b;
     sel.classList.add('dd-native');
     sel.tabIndex = -1;
+    sel.setAttribute('aria-hidden', 'true');
     sel.after(b);
+    // Clicking a label must activate our styled button, not the hidden native select.
+    labels.forEach(label => { label.htmlFor = b.id; });
   }
   /** Beschriftung nachziehen, wenn ein Skript den Wert ohne Ereignis ändert. */
   K.syncSelect = sel => { if (sel && sel._dd) sel._dd.querySelector('.dd-label').textContent = labelOf(sel); };
   function openSelect(b) {
     const sel = b._select;
-    const list = [...sel.options].map(o => ({ value: o.value, label: o.textContent }));
+    if (b.disabled || sel.disabled) return;
+    const list = [...sel.options].filter(o => !o.disabled && !o.hidden &&
+      !(o.parentElement?.tagName === 'OPTGROUP' && o.parentElement.disabled))
+      .map(o => ({ value: o.value, label: o.textContent }));
     open(b, list, x => {
       if (sel.value !== x.value) { sel.value = x.value; K.syncSelect(sel); sel.dispatchEvent(new Event('change', { bubbles: true })); }
       b.focus();

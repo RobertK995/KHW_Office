@@ -423,7 +423,7 @@ a.chip { cursor: pointer; }
 .toast.show { opacity: 1; transform: none; }
 
 /* Auswahlfelder und Vorschläge im Design der App (ui-select.js) */
-select.dd-native { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0; pointer-events: none; overflow: hidden; }
+select.dd-native { display: none !important; }
 button.dd { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; cursor: pointer; font: inherit; color: var(--text); }
 button.dd .dd-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } button.dd .ms { color: var(--muted); transition: transform .15s; }
 button.dd:hover { border-color: var(--outline); } button.dd:focus-visible { outline: none; border-color: var(--accent-2); }
