@@ -97,15 +97,16 @@ window.KHW = window.KHW || {};
         row('VIP-Preis Klasse 1', pair(S, P('vipPrice'), h.vipPrice, ['PPV', 'normal'], { step: 0.01, min: 0 }), 'Klasse 2: PPV × 1,5, normal × 1,25'),
         row('Versicherung', range(S, P('insurance'), h.insurance, { step: 1, min: 0 }), 'Zufällig zwischen von und bis (× 0,98)'),
         row('Miete', num(S, P('rent', 'base'), h.rent.base, { step: 1, min: 0 }), 'Grundbetrag vor Rabatt'),
-        row('Mietanstieg mit Followern', num(S, P('rent', 'grow'), h.rent.grow, { step: 0.05, min: 0, nullable: true, ph: 'fest' }), 'Leer = feste Miete. Sonst steigt die Miete mit dem Follower-Zuwachs der letzten Show (Faktor 0,8 bis 1,45)'),
+        row('Mietanstieg mit Followern', num(S, P('rent', 'grow'), h.rent.grow, { step: 0.05, min: 0, nullable: true, ph: 'fest' }), 'Altregel: Für die aktuelle Hallenmiete gilt der ausgehandelte Festpreis; das HK Casino nutzt die Grundmiete.'),
       ].join('');
       return `<details class="rw-hall" ${K.state.rwHall === name ? 'open' : ''} data-rwhall="${esc(name)}"><summary>
           <b>${esc(label)}</b>
           <small>${fmt(h.capacity)} Plätze · Ticket ab ${eur(h.price[1])} · Miete ${eur(h.rent.base, true)}${used.has(name) ? ' · in Shows eingeplant' : ''}</small>
+          <button class="btn tonal sm" data-hsim-guide="${esc(name)}">Ausfüllhilfe</button>
           <button class="btn icon" data-rwhall-del="${esc(name)}" title="Halle löschen">${icon('delete')}</button></summary>
         <div class="rw-rows">${body}</div></details>`;
     }).join('');
-    return `<section class="card rw-card">${head(S, 'Hallen', 'stadium', `<button class="btn tonal sm" data-rwhall-add>${icon('add')}Halle anlegen</button>`)}
+    return `${K.hallPreview.render(K.model)}<section class="card rw-card">${head(S, 'Hallen', 'stadium', `<button class="btn tonal sm" data-rwhall-add>${icon('add')}Halle anlegen</button>`)}
       <div class="card-b"><p class="hint">Für die Abrechnung zählt der Hallentyp. In der Card gilt das Hallenlimit je Stadt (Regelwerk → Map).</p>${items}</div></section>`;
   }
 

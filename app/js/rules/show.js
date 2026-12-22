@@ -5,7 +5,6 @@ window.KHW = window.KHW || {};
 (function (K) {
   'use strict';
   const R = (a, b) => K.randBetween(a, b);
-  const rr = range => R(range[0], range[1]);
 
   // Hallen, Rabattstufen, Kosten für Werbung und Sponsoring, Streaming und Merch stehen im Regelwerk
   // (rules/config.js, Admin-Seite „Regelwerk“). Hier wird nur damit gerechnet.
@@ -24,7 +23,6 @@ window.KHW = window.KHW || {};
     merch: [null, [2500, 5000], [5000, 10000], [7500, 15000], [10000, 20000]],
     sponsor: [[2500, 5000], [12500, 25000], [22500, 45000], [32500, 65000], [42500, 85000]],
   };
-  const tierRoll = (table, level) => table[level] ? rr(table[level]) : 0;
 
   /** Miet-Faktor aus der Follower-Veränderung der letzten Show (P3): 0,8 bis 1,45. */
   const rentFactor = (rent, p3) => !rent.grow ? 1 : p3 < 0 ? 0.8 : p3 > 4000 ? 1.45 : (p3 + (rent.offset || 0)) / 6740 * rent.grow + 0.8;
@@ -36,6 +34,7 @@ window.KHW = window.KHW || {};
     get DISCOUNTS() { return FIN().discounts; },
     get FEES() { return FIN().fees; },
     hallOf, hallLabel, hallTypes,
+    ticketBonusMax: f => TIER.tickets[f.tiers?.[0]?.level || 0]?.[1] || 0,
     DEFAULT_VENUE: { land: 'Deutschland', stadt: 'Köln', halle: 'HK Casino' },
     STAR_STEPS: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5],
 
@@ -138,7 +137,13 @@ window.KHW = window.KHW || {};
     finance(show, f, opts) {
       const ppv = show.type === 'PPV';
       const hall = hallOf(show.venue.halle);
-      const H = HALLS()[hall], F = FIN();
+      const H = opts.previewHall || HALLS()[hall], F = FIN();
+      // The preview uses its own seeded random stream; live draws are unchanged.
+      const random = opts.previewRandom;
+      const R = random ? (a,b) => a + Math.floor(random() * Math.max(0,b-a+1)) : (a,b) => K.randBetween(a,b);
+      const rr = range => R(range[0],range[1]);
+      const tierRoll = (table,level) => table[level] ? rr(table[level]) : 0;
+      const pick = list => random ? list[Math.floor(random()*list.length)] : K.pick(list);
       const disc = 1 - (opts.discount || 0) / 100;
       const lvl = i => (f.tiers[i] ? f.tiers[i].level : 0);
       const q3 = f.followers || 0, p3 = f.followerDelta || 0;
@@ -173,7 +178,7 @@ window.KHW = window.KHW || {};
       const merch = F.merch.map(x => ({
         label: x.label,
         onsite: rr(x.share) / 100 * soldAll(tickets[Math.min(2, x.cls || 0)]) * x.price,
-        online: x.rare ? K.pick([0, 0, 0, 0, 2, 3]) * rr(x.online) * 0.93 : rr(x.online) * 0.96,
+        online: x.rare ? pick([0, 0, 0, 0, 2, 3]) * rr(x.online) * 0.93 : rr(x.online) * 0.96,
       }));
       merch.push({ label: 'Autogramme und Unikate (Stufenbonus)', onsite: tierRoll(TIER.merch, lvl(2)), online: tierRoll(TIER.merch, lvl(2)) });
       const merchRevenue = merch.reduce((s, x) => s + x.onsite + x.online, 0);
@@ -198,7 +203,7 @@ window.KHW = window.KHW || {};
       const vipProfit = vipRevenue - insurance;
 
       const visitors = tickets.reduce((s, t) => s + t.sold, 0) + vip.reduce((s, x) => s + x.sold, 0);
-      const venueLabel = K.mapVenues?.venueDetails({ ...show.venue, halle: hall }).label || hallLabel(hall);
+      const venueLabel = opts.previewHall ? (H.label || hall) : K.mapVenues?.venueDetails({ ...show.venue, halle: hall }).label || hallLabel(hall);
       return {
         venue: [show.venue.stadt, venueLabel].filter(Boolean).join(' · '), hall: venueLabel, place: show.venue, ppv, ads: !!opts.ads, sponsoring: !!opts.sponsoring,
         capacity: H.capacity, venueDeal: opts.venueDeal || null, discount: opts.discount || 0,
