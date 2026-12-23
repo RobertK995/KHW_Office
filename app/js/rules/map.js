@@ -77,6 +77,17 @@
     const unit = ((seed ^ (seed >>> 16)) >>> 0) / 4294967296;
     return { cost: c.minCost + Math.floor(unit * (c.maxCost - c.minCost + 1)), skill: c.skillCost };
   }
+  // Context for IDB templates, resolved before the surprise mail is stored.
+  function idbContext(group,id,name,quote,regionName) {
+    const row=group.contacts.find(x=>x[0]===id);
+    const country=K.mapCatalog.countries.find(c=>c.id===(group.country||'de'));
+    const names=K.conf.get('map')?.names||{};
+    const label=(key,fallback)=>String(names[key]||'').trim()||fallback;
+    const cityRow=group.cities.find(x=>x[1]===row?.[1]);
+    return {name,groupId:group.id,countryId:country?.id,land:label(country?.id,country?.name),gebiet:regionName||label(group.id,group.name),
+      stadt:label(cityRow?.[0],row?.[1]),rolle:row?.[3],
+      kosten:K.eur?K.eur(quote.cost):String(quote.cost),skillpunkte:K.fmt?K.fmt(quote.skill):String(quote.skill)};
+  }
   function attempt(group, id, name, model, expected, regionName = group.name) {
     const state = K.store.state, c = config(), done = contactHistory(state, group);
     if (!countryOpen(state, group.country || 'de')) return { error: 'Dieses Land ist noch gesperrt.' };
@@ -89,7 +100,7 @@
     const result = outcome(c, left === 1, K.rand(100));
     const rec = { mapLayout: 3, contact: id, contactName: name, cost, skill, outcome: result, show: model.currentShow };
     if (result !== 'failure') {
-      const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model);
+      const drawn = result === 'surprise' && K.idbDrawSlot('map.surprise', model, {mapContact:idbContext(group,id,name,{cost,skill},regionName)});
       const idea = drawn && drawn.text || 'Heute ist noch keine Freigabe möglich. Dafür gibt es eine Einladung zum nächsten lokalen Wrestling-Abend.';
       rec.mail = { id: 'map-' + group.id + '-' + id, kind: 'mail', origin: 'map', status: 'done',
         created: model.curWeek, createdText: K.weekText(model.curWeek, model.curYear), who: name,
@@ -109,5 +120,5 @@
       if (rec) { rec.mailDeleted = true; break; }
     }
   }
-  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, questAvailable, finishQuest, outcome, notices, findNotice, quote, attempt, deleteNotice };
+  K.mapRules = { config, attempts, forGroup, contactHistory, unlocked, countryOpen, questAvailable, finishQuest, outcome, notices, findNotice, quote, attempt, deleteNotice, idbContext };
 })(window.KHW);

@@ -146,6 +146,17 @@
     if (!deal || deal.id !== expected.id || deal.price !== expected.price) throw new Error('Die Hallenmiete hat sich geändert. Bitte prüfe die Card.');
     if (!deal.home) writable(state).claims[String(show.key)] = { dealId: deal.id, used: true };
   }
+  // IDB context for conditions. Expose the master price, never a speculative final price.
+  function idbContext(state,offer,location=null) {
+    const loc=location||findVenue(state,offer.venue.cityId,offer.venue.halle);
+    if(!loc) return null;
+    const h=K.rules.show.HALLS[loc.venue.halle];
+    const label=d=>d?weekLabel(d)+(d.year?' · Jahr '+d.year:''):'';
+    return {halle:loc.hall.customName||loc.hall.name||K.rules.show.hallLabel(loc.venue.halle),
+      hallentyp:loc.hall.typeName||K.rules.show.hallLabel(loc.venue.halle),stadt:loc.venue.stadt,land:loc.venue.land,
+      kapazitaet:K.fmt(loc.hall.capacity??h.capacity),grundmiete:K.eur(h.rent.base),vertragsart:offer.mode==='fixed'?'Einzeltermin':'Flexibles Paket',
+      nutzungen:String(offer.count),termin:label(offer.requestedDate||offer.date),ersatztermin:label(offer.replacementDate)};
+  }
   function quote(state, form, m) {
     const c = conf(), loc = findVenue(state, form.cityId, form.hallId);
     if (!loc || form.hallId === CASINO) throw new Error('Bitte eine freigeschaltete Halle wählen.');
@@ -153,10 +164,11 @@
     if (requestedThisWeek(state, form.cityId, form.hallId, m))
       throw new Error('Für diese Halle wurde in dieser Spielwoche bereits ein Angebot eingeholt. Nächster Versuch ab der nächsten Spielwoche.');
     if (!['fixed', 'bundle'].includes(form.mode)) throw new Error('Bitte eine Vertragsart auswählen.');
+    let date = null, requestedDate=null, replacementDate=null, showKey = null, count = 1, terms = [];
     const consent = (slot, fallback = '') => K.idbDrawSlot?.(slot, m, {
       show: loc.venue.stadt, contract: { price: loc.hall.price || K.rules.show.HALLS[form.hallId].rent.base, duration: form.mode },
+      rental:idbContext(state,{venue:loc.venue,mode:form.mode,count,date,requestedDate,replacementDate},loc),
     })?.text || fallback;
-    let date = null, showKey = null, count = 1, terms = [];
     if (form.mode === 'fixed') {
       let show = m.shows.find(s => !s.ended && String(s.key) === form.showKey);
       if (!show) throw new Error('Bitte eine noch offene Show auswählen.');
@@ -164,8 +176,9 @@
         (s.series || s.type) === (show.series || show.type) &&
         s.date.dow === show.date.dow && week(s.date) === week(show.date) + 1);
       const original = show;
+      requestedDate={...original.date};
       if (alternate) {
-        show = alternate;
+        show = alternate; replacementDate={...show.date};
         terms.push(consent('venueRental.delay', 'Der angefragte Termin ist nicht frei.') + ' Ersatztermin: ' + weekLabel(show.date) + '.');
       }
       date = { ...show.date }; showKey = String(show.key);
@@ -185,7 +198,7 @@
         if (option === 'negative') price = CENT(price * (1 - c.tradeDiscount / 100));
       }
     }
-    const offer = { id: crypto.randomUUID(), mode: form.mode, venue: loc.venue, hallName: loc.hall.label, date, showKey, count,
+    const offer = { id: crypto.randomUUID(), mode: form.mode, venue: loc.venue, hallName: loc.hall.label, date, requestedDate, replacementDate, showKey, count,
       price, terms, dateTerms, counter: null, rolls: rollsFor(m), requestWeek: requestWeek(m) };
     rememberRequest(state, offer, m);
     saveOffer(state,offer);
@@ -236,5 +249,5 @@
     return r.deals[offer.id];
   }
   K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, findVenue, possible, claimOf,
-    settlement, assign, consume, quote, negotiate, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest, requestWeek, requestKey, keyOf, offerOf, legacyCurrent, migrateLegacy, saveOffer, assertWeek, activeOffer, pending, claimAnswer, finishAnswer };
+    settlement, assign, consume, quote, negotiate, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest, requestWeek, requestKey, keyOf, offerOf, legacyCurrent, migrateLegacy, saveOffer, assertWeek, activeOffer, pending, claimAnswer, finishAnswer, idbContext };
 })(window.KHW);

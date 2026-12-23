@@ -90,11 +90,37 @@ window.KHW = window.KHW || {};
      Schreibweise:  {funktion:parameter=wert;parameter=wert}
      Merken:        {a=wrestler:show=Lucky7}   → gibt den Namen aus und merkt sich den Wrestler als "a"
      Wiederverwenden: {a.gimmick}              → ein Feld des gemerkten Wrestlers                                  */
+  // Month arithmetic uses the same absolute game month as roster contracts.
+  const restMonths = (w, m) => Number.isInteger(w?.contractEndAbs) && Number.isInteger(m?.curAbs)
+    ? Math.max(0, w.contractEndAbs - m.curAbs + 1) : null;
+  const contractStatus = (w, m) => {
+    const n = restMonths(w, m);
+    if (n > 0) return n === 1 ? 'letzter Monat' : n === 2 ? 'vorletzter Monat' : 'laufend';
+    if (w?.onceContract) return 'einmalig';
+    return n === 0 ? 'abgelaufen' : 'kein Vertrag';
+  };
+  const CONTRACT_FILTERS = ['', ['letzter Monat','Letzter Vertragsmonat'], ['vorletzter Monat','Vorletzter Vertragsmonat'], ['letzte zwei Monate','Letzter oder vorletzter Monat'],
+    ['laufend','Laufender Zeitvertrag (alle Monate)'], ['einmalig','Einmaliger Vertrag'], ['abgelaufen','Vertrag abgelaufen'], ['kein Vertrag','Kein Vertrag']];
+  const matchContract = (w,m,filter) => !filter || !!w && (filter === 'laufend' ? restMonths(w,m)>0 : filter==='letzte zwei Monate' ? restMonths(w,m)>0 && restMonths(w,m)<=2 : contractStatus(w,m) === filter);
+  const missing = (ctx, text) => { ctx.skip = true; return {text}; };
+  const mapNames = () => K.conf.get('map')?.names || {};
+  const nameOfMap = (id, fallback) => String(mapNames()[id] || '').trim() || fallback;
+  const dates = d => d ? [K.MONTHS[d.month], 'Woche '+d.week, d.year ? 'Jahr '+d.year : ''].filter(Boolean).join(', ') : '';
+  const placeFields = ['name','stadt','land','gebiet','halle','hallentyp','kapazitaet'];
+  const mapContactFields = ['name','land','gebiet','stadt','rolle','kosten','skillpunkte'];
+  const rentFields = ['halle','hallentyp','stadt','land','kapazitaet','grundmiete','vertragsart','nutzungen',['termin','Angefragter Termin'],['ersatztermin','Angebotener Ersatztermin']];
+  const fmtValue = v => v === null || v === undefined || v === '' ? '–' : String(v);
+  function showVenue(s) {
+    const v=s.venue || {};
+    return { land:v.land,stadt:v.stadt,halle:v.labelAtClose || K.mapVenues?.venueDetails?.(v)?.label || v.halle, datum:dates(s.date),typ:s.type };
+  }
   const W_FIELDS = {
     name: w => w.name, gimmick: w => w.gimmick, tagteam: w => w.tagTeam,
     stable: w => w.stable, titel: w => w.titles.join(', '), status: w => w.status, show: w => w.show, ausrichtung: w => w.alignment,
     promotion: w => w.promotion, verletzung: w => w.injury, storyline: w => w.storyline, vertragsende: w => w.contractEnd,
     geschlecht: w => w.gender, besonderheiten: w => w.notes,
+    elo: w => Number.isFinite(w.elo) ? K.fmt(w.elo,1) : null, restmonate: restMonths, vertragsstatus: contractStatus,
+    nichtverfuegbar: w => w.unavailable,
   };
   const eq = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
   // Haupttitel je Show und Geschlecht (für „Titelchance“-Einträge im Vertrag) stehen im Regelwerk (Bereich „titles“).
@@ -110,12 +136,13 @@ window.KHW = window.KHW || {};
 
   const FUNCS = {
     wrestler: {
-      label: 'Wrestler', icon: 'person', hint: 'Zufälliger Wrestler aus der Datenbank. Innerhalb eines Eintrags wird niemand doppelt gezogen.',
+      label: 'Wrestler', icon: 'person', hint: 'Zufälliger Wrestler aus der Datenbank. Restmonate zählen den laufenden Monat mit (letzter Vertragsmonat = 1). Innerhalb eines Eintrags wird niemand doppelt gezogen.',
       params: m => [
         ['show', 'Show', ['', ...K.khwShows(), 'keine', ['Vertrag', 'Show des Vertrags']]], ['geschlecht', 'Geschlecht', ['', 'm', 'w', 'wie Person']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']],
         ['status', 'Status', ['', ...K.STATUS, 'wie Person']], ['promotion', 'Promotion', ['', ...new Set(m.roster.map(w => w.promotion).filter(Boolean))]],
         ['verletzt', 'Verletzungsstatus', ['', 'ja', 'nein']], ['champion', 'Hält einen Titel', ['', 'ja', 'nein']],
         ['besonderheit', 'Besonderheiten enthalten (optional, z. B. EX KHW)', null],
+        ['vertragsstatus', 'Vertragsstatus', CONTRACT_FILTERS], ['nichtverfuegbar','Nicht verfügbar gesetzt',['','ja','nein']],
         ['feld', 'Ausgabe', Object.keys(W_FIELDS)], ['als', 'Kürzel zum Wiederverwenden (optional, z. B. a)', null],
       ],
       run(p, m, ctx) {
@@ -125,10 +152,11 @@ window.KHW = window.KHW || {};
           (!show || (show === 'keine' ? !w.show : eq(w.show, show))) && (!g || eq(w.gender, g)) &&
           (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) && (!status || eq(w.status, status)) && (!p.promotion || eq(w.promotion, p.promotion)) &&
           (!p.besonderheit || String(w.notes || '').toLowerCase().includes(p.besonderheit.toLowerCase())) &&
-          (!p.verletzt || (p.verletzt === 'ja') === !!w.injury) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) && !ctx.used.has(w.name));
-        if (!pool.length) return { text: '[kein passender Wrestler]' };
+          (!p.verletzt || (p.verletzt === 'ja') === !!w.injury) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) &&
+          matchContract(w,m,p.vertragsstatus) && (!p.nichtverfuegbar || (p.nichtverfuegbar === 'ja') === !!w.unavailable) && !ctx.used.has(w.name));
+        if (!pool.length) return p.vertragsstatus || p.nichtverfuegbar ? missing(ctx,'[kein passender Wrestler]') : { text: '[kein passender Wrestler]' };
         const w = rnd(pool); ctx.used.add(w.name);
-        return { text: fieldOf(w, p.feld), obj: w };
+        return { text: fieldOf(w, p.feld,m), obj: w };
       },
     },
     team: {
@@ -162,7 +190,7 @@ window.KHW = window.KHW || {};
         ['wenn2', 'Wenn der Wert … ist (optional)', null], ['dann2', '… dann dieser Text', null], ['sonst', 'Sonst dieser Text (optional)', null]],
       run(p, m, ctx) {
         if (!ctx.person) return { text: '[kein Vertragspartner]' };
-        const v = fieldOf(ctx.person, p.feld);
+        const v = fieldOf(ctx.person, p.feld,m);
         if (p.wenn1 && eq(v, p.wenn1)) return { text: p.dann1 || '' };
         if (p.wenn2 && eq(v, p.wenn2)) return { text: p.dann2 || '' };
         if (p.wenn1 || p.wenn2 || p.sonst) return { text: p.sonst !== undefined ? p.sonst : v };
@@ -172,10 +200,10 @@ window.KHW = window.KHW || {};
     nurwenn: {
       label: 'Nur wenn', icon: 'filter_alt', hint: 'Bedingung für den ganzen Eintrag: Passt der Vertragspartner nicht, wird der Eintrag beim Ziehen übersprungen. Gibt selbst keinen Text aus.',
       params: () => [['geschlecht', 'Geschlecht', ['', 'm', 'w']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']], ['status', 'Status', ['', ...K.STATUS]],
-        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']]],
+        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']], ['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS]],
       run(p, m, ctx) {
         const w = ctx.person;
-        const ok = !w ? true : (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
+        const ok = !w ? !p.vertragsstatus : matchContract(w,m,p.vertragsstatus) && (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
           (!p.status || eq(w.status, p.status)) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) && (!p.show || eq(ctx.show, p.show));
         if (!ok) ctx.skip = true;
         return { text: '' };
@@ -206,14 +234,16 @@ window.KHW = window.KHW || {};
     },
     letzteShow: {
       label: 'Letzte Show', icon: 'history', hint: 'Angaben zur zuletzt gelaufenen Show mit Einträgen in der Card.',
-      params: () => [['feld', 'Ausgabe', ['name', 'sieger', 'verlierer', 'match', 'sterne', 'bestesMatch']]],
-      run(p, m) {
+      params: () => [['feld', 'Ausgabe', ['name', 'sieger', 'verlierer', 'match', 'sterne', 'bestesMatch','land','stadt','halle','datum','typ','gewinn']]],
+      run(p, m, ctx) {
         const s = m.shows.slice().reverse().find(x => x.ended && x.hasContent);
         if (!s) return { text: '[keine gelaufene Show]' };
         const decided = s.matches.filter(x => x.winner && x.loser);
         const f = p.feld || 'name';
         if (f === 'name') return { text: s.name || s.type };
         if (f === 'sterne') return { text: String(s.stars).replace('.', ',') };
+        if (f === 'gewinn') return Number.isFinite(s.result?.total) ? {text:K.eur(s.result.total)} : missing(ctx,'[keine Abrechnung vorhanden]');
+        if (['land','stadt','halle','datum','typ'].includes(f)) return {text:fmtValue(showVenue(s)[f])};
         if (!decided.length) return { text: '[kein entschiedenes Match]' };
         const mt = f === 'bestesMatch' ? decided.reduce((b, x) => (x.stars || 0) > (b.stars || 0) ? x : b) : rnd(decided);
         if (f === 'sieger') return { text: mt.winner, obj: m.byName.get(mt.winner) };
@@ -239,9 +269,69 @@ window.KHW = window.KHW || {};
       },
     },
     storyline: {
-      label: 'Storyline', icon: 'auto_stories', hint: 'Name einer laufenden Storyline.',
-      params: () => [['show', 'Show', ['', 'TryOut', 'Lucky7']]],
-      run(p, m) { const s = m.stories.filter(x => !p.show || eq(x.show, p.show)); return { text: s.length ? rnd(s).name : '[keine Storyline]' }; },
+      label: 'Storyline', icon: 'auto_stories', hint: 'Laufende, geplante oder vergangene Storyline mit Beteiligten, Fortschritt oder offenem Punkt.',
+      params: () => [['show', 'Show', ['', 'TryOut', 'Lucky7']], ['status','Stand',[['','Aktiv'],['planned','Geplant'],['done','Vergangen']]], ['feld','Ausgabe',['name','beteiligte','offenerpunkt','fortschritt']]],
+      run(p,m,ctx) {
+        const f=p.feld || 'name';
+        if (!p.status && f==='name') {
+          const s=m.stories.filter(x=>!p.show||eq(x.show,p.show));
+          return {text:s.length?rnd(s).name:'[keine Storyline]'};
+        }
+        const list=(m.storylines || []).filter(s=>s.status===(p.status||'active') && (!p.show||eq(s.show,p.show)))
+          .filter(s=>f!=='offenerpunkt'||s.steps.some(x=>!x.done)).filter(s=>f!=='beteiligte'||s.participants?.length);
+        if (!list.length) return missing(ctx,'[keine passende Storyline]');
+        const s=rnd(list);
+        return {text:f==='beteiligte'?s.participants.join(', '):f==='offenerpunkt'?rnd(s.steps.filter(x=>!x.done)).text:
+          f==='fortschritt'?`${s.steps.filter(x=>x.done).length} von ${s.steps.length}`:s.title};
+      },
+    },
+    naechsteShow: {
+      label: 'Nächste Show', icon:'event', hint:'Die nächste noch nicht abgerechnete Show (optional eine bestimmte Showreihe).',
+      params: () => [['show','Showreihe',['',...K.khwShows(),'PPV','Event']],['feld','Ausgabe',['name','datum','typ','land','stadt','halle']]],
+      run(p,m,ctx) {
+        const s=m.shows.find(s=>!s.ended && (!p.show || eq(s.series||s.type,p.show) || eq(s.seriesLabel,p.show)));
+        if (!s) return missing(ctx,'[keine passende nächste Show]');
+        const f=p.feld||'name';
+        return {text:f==='name'?(s.name||s.seriesLabel||s.type):fmtValue(showVenue(s)[f])};
+      },
+    },
+    mapOrt: {
+      label:'Map-Ort',icon:'location_on',hint:'Zieht eine Stadt und eine dort vorhandene Halle aus der Map. Standard: nur freigeschaltete Gebiete. Mit einem Kürzel bleiben die weiteren Angaben beim selben Ort.',
+      params: () => [['land','Land',['',...(K.mapPlacesCatalog?.()||[]).map(c=>[c.id,c.name])]],
+        ['status','Gebietsstatus',[['freigeschaltet','Freigeschaltet'],['gesperrt','Gesperrt (auch spätere Länder)'],['kontakt','Gebiet des Map-Kontakts'],['alle','Alle']]],
+        ['feld','Ausgabe',placeFields],['als','Kürzel zum Wiederverwenden (optional, z. B. o)',null]],
+      run(p,m,ctx) {
+        const st=K.store?.state||{}, status=p.status||'freigeschaltet', f=p.feld||'name';
+        const all=K.mapPlacesCatalog?.()||[], available=K.mapVenues?.available(st)||[];
+        const ids=new Set(available.flatMap(c=>c.cities.map(x=>x.id)));
+        const pool=all.filter(c=>!p.land||eq(p.land,c.id)||eq(p.land,c.name)).flatMap(c=>c.cities
+          .filter(city=>status==='kontakt' ? city.group.id===ctx.mapContact?.groupId : status==='alle'||(status==='gesperrt'?!ids.has(city.id):ids.has(city.id)))
+          .map(city=>({c,city,halls:K.mapVenues.halls(city)}))).filter(x=>!['halle','hallentyp','kapazitaet'].includes(f)||x.halls.length);
+        if (!pool.length) return missing(ctx,'[kein passender Map-Ort]');
+        const {c,city,halls}=rnd(pool), h=halls.length?rnd(halls):null;
+        const obj={idbPlace:{name:city.name,stadt:city.name,land:c.name,gebiet:nameOfMap(city.group.id,city.group.name),halle:h?.customName||h?.name,
+          hallentyp:h?.typeName||h?.name,kapazitaet:h?K.fmt(h.capacity):null}};
+        return {text:fieldOf(obj,f,m),obj};
+      },
+    },
+    mapKontakt: {
+      label:'Map-Kontakt',icon:'contact_page',hint:'Daten der aktuellen Kontaktperson bei einer Map-Überraschung. Kein neuer Kontaktversuch.',
+      params: () => [['feld','Ausgabe',mapContactFields]],
+      run(p,m,ctx) {
+        if (!ctx.mapContact) return missing(ctx,'[kein Map-Kontakt im Kontext]');
+        return {text:fmtValue(ctx.mapContact[p.feld||'name'])};
+      },
+    },
+    mietvertrag: {
+      label:'Hallenmiete',icon:'stadium',hint:'Daten der konkreten Hallenanfrage. Grundmiete ist der Regelwerkpreis, nicht der ausgehandelte Endpreis. Ersatztermin nur bei Verschiebung.',
+      params: () => [['feld','Ausgabe',rentFields]],
+      run(p,m,ctx) {
+        if (!ctx.rental) return missing(ctx,'[keine Hallenanfrage im Kontext]');
+        const f=p.feld||'halle';
+        const v=ctx.rental[f];
+        if (v===null||v===undefined||v==='') return missing(ctx,'[keine passende Mietangabe]');
+        return {text:String(v)};
+      },
     },
     zahl: {
       label: 'Zufallszahl', icon: 'casino', hint: 'Ganze Zufallszahl zwischen zwei Grenzen. „mal“ multipliziert das Ergebnis (z. B. 250).',
@@ -267,11 +357,18 @@ window.KHW = window.KHW || {};
       },
     },
   };
-  const fieldOf = (w, feld) => { const f = W_FIELDS[String(feld || 'name').toLowerCase()]; const v = f ? f(w) : null; return (v === null || v === undefined || v === '') ? '–' : String(v); };
+  const fieldOf = (w, feld,m) => {
+    const key=String(feld||'name').toLowerCase(), f=W_FIELDS[key];
+    return fmtValue(w.idbPlace ? w.idbPlace[key] : f ? f(w,m) : null);
+  };
 
   function token(body, m, ctx, depth) {
     const ref = /^([A-Za-z]\w*)\.(\w+)$/.exec(body);
-    if (ref && ctx.alias[ref[1]]) return fieldOf(ctx.alias[ref[1]], ref[2]);
+    if (ref && ctx.alias[ref[1]]) {
+      const obj=ctx.alias[ref[1]], f=ref[2].toLowerCase();
+      if(obj.idbPlace && (obj.idbPlace[f]===null || obj.idbPlace[f]===undefined || obj.idbPlace[f]==='')) return missing(ctx,'[keine passende Ortsangabe]').text;
+      return fieldOf(obj,f,m);
+    }
     let alias = null;
     const as = /^([A-Za-z]\w*)\s*=\s*([A-Za-z]\w*)(:.*)?$/.exec(body);
     if (as && FUNCS[as[2]]) { alias = as[1]; body = as[2] + (as[3] || ''); }
@@ -290,7 +387,7 @@ window.KHW = window.KHW || {};
    * person = Vertragspartner (Wrestler-Objekt), show = Show des Vertrags, contract = { price, altPrice, duration }.
    */
   const makeCtx = (o = {}) => {
-    const ctx = { alias: {}, used: new Set(), person: o.person || null, show: o.show || '', contract: o.contract || null, skip: false };
+    const ctx = { alias: {}, used: new Set(), person: o.person || null, show: o.show || '', contract: o.contract || null, mapContact:o.mapContact||null, rental:o.rental||null, skip: false };
     if (ctx.person) ctx.used.add(ctx.person.name);   // niemand fordert ein Match gegen sich selbst
     return ctx;
   };
@@ -326,25 +423,59 @@ window.KHW = window.KHW || {};
 
   /** Beispiel-Kontext für die Vorschau im Editor: der Vertrag, der gerade auf der Vertragsseite steht. */
   const previewCtx = m => {
-    const d = (K.store && K.store.state.drafts.contract) || null;
-    const person = d && m.byName.get(d.person);
-    if (!person) return makeCtx();
-    return makeCtx({ person, show: d.show, contract: { price: d.price || null, altPrice: d.alt ? d.alt.price : null, duration: d.duration } });
+    const st=K.store?.state||{}, f=st.drafts?.contractForm||m.contract, stored=st.offers?.[f?.person];
+    const d=stored?.week === K.rules.contract.week(m) ? stored : st.drafts?.contract||null;
+    const person=d && m.byName.get(d.person);
+    // A real selected pending offer supplies context; do not generate any new offer for preview.
+    const rf=K.state?.venueRentForm;
+    const rentalOffer=rf && K.venueRental?.offerOf?.(st,rf.cityId,rf.hallId,m);
+    let rental=rentalOffer && K.venueRental?.idbContext?.(st,rentalOffer);
+    const groups=(K.mapCatalog?.countries||[]).flatMap(c=>K.mapCatalog.countryGroups(c.id));
+    const contactId=K.state?.mapSelection;
+    let group=groups.find(g=>g.contacts.some(c=>c[0]===contactId)), contact=group?.contacts.find(x=>x[0]===contactId);
+    const exampleContact=!contact;
+    if(!contact && K.mapRules) {
+      group=groups.find(g=>K.mapRules.countryOpen(st,g.country||'de')&&!K.mapRules.unlocked(st,g))||groups[0];
+      contact=group?.contacts[0];
+    }
+    const mapContact=contact && K.mapRules?.idbContext?.(group,contact[0],nameOfMap(contact[0],contact[2]),K.mapRules.quote(group,contact[0]));
+    const exampleRental=!rental;
+    if(!rental && K.venueRental?.idbContext) {
+      const cityHall=(K.mapVenues?.available(st)||[]).flatMap(c=>c.cities.map(city=>({c,city,h:K.mapVenues.halls(city).find(h=>h.id!==K.venueRental.CASINO)}))).find(x=>x.h);
+      const show=m.dueShow||m.shows.find(s=>!s.ended), date=show?.date;
+      if(cityHall) {
+        const {c,city,h}=cityHall;
+        rental=K.venueRental.idbContext(st,{venue:{countryId:c.id,cityId:city.id,halle:h.id},mode:date?'fixed':'bundle',count:date?1:3,date,requestedDate:date});
+      }
+    }
+    const ctx=makeCtx({person,show:d?.show,contract:person?{price:d.price||null,altPrice:d.alt?d.alt.price:null,duration:d.duration}:null,rental,mapContact});
+    return Object.assign(ctx,{exampleContact,exampleRental});
   };
   const previewHtml = (text, m) => {
     const ctx = previewCtx(m);
     const html = esc(resolve(text, m, ctx)).replace(/\u0001/g, '<span class="var-bad" title="Unbekannte Variable">').replace(/\u0003/g, '<span class="var-ok">').replace(/[\u0002\u0004]/g, '</span>').replace(/\n/g, '<br>');
-    return ctx.skip ? `<span class="muted">${html}</span><br><small>${icon('filter_alt')} „Nur wenn“ passt nicht zu ${esc(ctx.person.name)} – dieser Eintrag würde für ihn/sie übersprungen.</small>` : html;
+    return ctx.skip ? `<span class="muted">${html}</span><br><small>${icon('filter_alt')} Die Voraussetzungen passen nicht zum aktuellen Kontext oder es gibt keinen passenden Treffer. Dieser Eintrag würde beim Ziehen übersprungen.</small>` : html;
   };
-  const previewWho = m => { const c = previewCtx(m); return c.person ? `Vorschau für ${esc(c.person.name)} · ${esc(c.show)} (aus der Vertragsseite)` : 'Vorschau mit den aktuellen Daten'; };
+  const previewWho = (m,text='') => {
+    const c=previewCtx(m), contexts=[c.person?c.person.name+' · '+c.show:'',
+      /\{mietvertrag\b/.test(text)&&c.rental?(c.exampleRental?'Beispielhalle: ':'')+c.rental.halle+' · '+c.rental.stadt:'',
+      /\{mapKontakt\b|status=kontakt/.test(text)&&c.mapContact?(c.exampleContact?'Beispielkontakt: ':'')+c.mapContact.name:''].filter(Boolean);
+    return contexts.length?'Vorschau mit Kontext: '+contexts.join(' / '):'Vorschau mit den aktuellen Daten';
+  };
   const varCount = t => (String(t).match(/\{[^{}]+\}/g) || []).length;
 
   /* ───────────── Ansicht ───────────── */
   let model = null;
 
   /** Formular „Gleicher Wrestler“: setzt eine weitere Angabe zu einem Wrestler ein, der im Eintrag schon mit Kürzel gezogen wird. */
-  function refParams(entry) {
-    const aliases = [...new Set([...String(entry.text).matchAll(/\{\s*([A-Za-z]\w*)\s*=\s*wrestler\b/g)].map(x => x[1]))];
+  function refParams(entry, place=false) {
+    const pattern=place?/\{\s*([A-Za-z]\w*)\s*=\s*mapOrt\b/g:/\{\s*([A-Za-z]\w*)\s*=\s*wrestler\b/g;
+    const aliases = [...new Set([...String(entry.text).matchAll(pattern)].map(x => x[1]))];
+    if(place) return `<div class="idb-params"><b>${icon('link')}Gleicher Ort</b><small>Weitere Angaben zum bereits gezogenen Map-Ort (mit Kürzel).</small>
+      ${aliases.length?`<div class="idb-fields"><label>Ort (Kürzel)<select class="field" data-p="alias">${aliases.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label>
+      <label>Angabe<select class="field" data-p="feld">${placeFields.map(f=>`<option value="${f}">${f}</option>`).join('')}</select></label></div>
+      <div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button></div>`:'<p class="hint">Füge zuerst einen Map-Ort mit Kürzel ein, z. B. o.</p><button class="btn tonal" data-idb="func" data-id="mapOrt">Map-Ort einfügen</button>'}
+      <button class="btn text" data-idb="func" data-id="">Abbrechen</button></div>`;
     const intro = `<b>${icon('link')}Gleicher Wrestler</b><small>Setzt eine weitere Angabe zu einem Wrestler ein, der in diesem Eintrag schon gezogen wird.
       Beispiel: „{a=wrestler:show=Lucky7} will reden. Sein Gimmick: {a.gimmick}“ ergibt „Eddie Guerrero will reden. Sein Gimmick: Schummler, Film-Star“.</small>`;
     if (!aliases.length) return `<div class="idb-params">${intro}<p class="hint">In diesem Eintrag gibt es noch keinen Wrestler mit Kürzel. Füge zuerst eine Wrestler-Variable ein und trage dort unter „Kürzel zum Wiederverwenden“ z. B. <b>a</b> ein.</p>
@@ -411,16 +542,16 @@ window.KHW = window.KHW || {};
 
       const params = fn ? `<div class="idb-params"><b>${icon(fn.icon)}${esc(fn.label)}</b><small>${esc(fn.hint)}</small><div class="idb-fields">${fn.params(m).map(([k, label, opts]) =>
           `<label>${esc(label)}${opts ? `<select class="field" data-p="${k}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o || 'egal']; return `<option value="${esc(v)}">${esc(l)}</option>`; }).join('')}</select>` : `<input class="field" data-p="${k}">`}</label>`).join('')}</div>
-          <div class="toolbar"><button class="btn tonal" data-idb="insert">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>` : st.idbFunc === 'ref' ? refParams(entry) : '';
+          <div class="toolbar"><button class="btn tonal" data-idb="insert">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>` : st.idbFunc === 'ref' ? refParams(entry) : st.idbFunc === 'refOrt' ? refParams(entry,true) : '';
 
       const editor = entry ? `<section class="card idb-editor"><header class="card-h"><h3>${icon('edit')}Eintrag bearbeiten</h3>
             <div><button class="btn icon" data-idb="delEntry" title="Eintrag löschen">${icon('delete')}</button></div></header>
           <div class="card-b">
             <div class="idb-funcs"><small>Variable einfügen:</small>${Object.entries(FUNCS).map(([k, f]) => `<button class="chip ${st.idbFunc === k ? 'accent' : 'outline'}" data-idb="func" data-id="${k}" title="${esc(f.hint)}">${icon(f.icon)}${esc(f.label)}</button>`).join('')}
-              <button class="chip ${st.idbFunc === 'ref' ? 'accent' : 'outline'}" data-idb="func" data-id="ref" title="Weitere Angabe zu einem Wrestler, der in diesem Eintrag schon gezogen wurde">${icon('link')}Gleicher Wrestler</button></div>
+              <button class="chip ${st.idbFunc === 'ref' ? 'accent' : 'outline'}" data-idb="func" data-id="ref" title="Weitere Angabe zu einem Wrestler, der in diesem Eintrag schon gezogen wurde">${icon('link')}Gleicher Wrestler</button><button class="chip ${st.idbFunc === 'refOrt' ? 'accent' : 'outline'}" data-idb="func" data-id="refOrt">${icon('link')}Gleicher Ort</button></div>
             ${params}
             <textarea id="idb-text" class="idb-text" spellcheck="true" placeholder="Text des Eintrags. Variablen stehen in geschweiften Klammern.">${esc(entry.text)}</textarea>
-            <div class="idb-preview"><div><small>${previewWho(m)}</small><button class="btn text" data-idb="reroll">${icon('casino')}Neu würfeln</button></div><p id="idb-preview">${previewHtml(entry.text, m)}</p></div>
+            <div class="idb-preview"><div><small id="idb-preview-who">${esc(previewWho(m,entry.text))}</small><button class="btn text" data-idb="reroll">${icon('casino')}Neu würfeln</button></div><p id="idb-preview">${previewHtml(entry.text, m)}</p></div>
           </div></section>` : '';
 
       return `<div class="notes-layout">${side}<div>
@@ -606,7 +737,7 @@ window.KHW = window.KHW || {};
   const $ = s => document.querySelector(s);
   let caret = null;   // Schreibmarke im Textfeld, damit Variablen an der richtigen Stelle landen
   const rememberCaret = () => { const t = $('#idb-text'); if (t) caret = [t.selectionStart, t.selectionEnd]; };
-  const refreshPreview = () => { const st = K.state, e = entryOf(st, listOf(st)), p = $('#idb-preview'); if (e && p && model) p.innerHTML = previewHtml(e.text, model); };
+  const refreshPreview = () => { const st = K.state, e = entryOf(st, listOf(st)), p = $('#idb-preview'); if (e && p && model) { p.innerHTML = previewHtml(e.text, model); const who=$('#idb-preview-who'); if(who) who.textContent=previewWho(model,e.text); } };
 
   function insert(text) {
     const st = K.state, e = entryOf(st, listOf(st)); if (!e) return;
