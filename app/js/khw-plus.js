@@ -54,9 +54,9 @@ window.KHW = window.KHW || {};
       (s?'<div class="kp-hero">'+poster(m,s)+'</div><div class="kp-meta"><div><h2>'+esc(title(s))+'</h2></div><div class="kp-controls"><span class="kp-status" role="status" aria-live="polite"></span><button class="kp-small" type="button" data-kp="join" hidden>'+icon('volume_up')+' Ton aktivieren</button><button class="kp-small" type="button" data-kp="back" hidden>'+icon('arrow_back')+' Zurück</button></div></div>':
         '<div class="kp-off"><span class="kp-off-dot"></span>'+logo('Lucky7','kp-lucky')+'<h2>Aktuell nicht auf Sendung</h2><p>Das Intro ist verfügbar, sobald Lucky7 als nächste Show ansteht.</p></div>')+'</div>');
   }
-  K.views[VIEW]={title:'KHW+',icon:'live_tv',render};
-  const league=K.NAV.find(x=>x[0]==='Liga');
-  if(league&&!league[1].includes(VIEW))league[1].push(VIEW);
+  K.views[VIEW]={title:'KHW+',icon:'add',render};
+  const group=K.NAV.find(x=>x[1].includes('stories'));
+  if(group&&!group[1].includes(VIEW))group[1].splice(group[1].indexOf('stories')+1,0,VIEW);
 
   // Eine Startmarke im bestehenden authentifizierten gemeinsamen Spielstand.
   // Nur eine separate Zeile, keine Buchung, kein Spieltag und keine Änderung der Card.
