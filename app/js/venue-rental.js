@@ -40,7 +40,8 @@
     if (!city) { f.cityId = ''; f.hallId = ''; }
     const hallOpts = city ? K.mapVenues.halls(city).filter(h => h.id !== R().CASINO).map(h => [h.id, `${h.label} · ${K.fmt(h.capacity)} Plätze`]) : [];
     if (!hallOpts.some(([id]) => id === f.hallId)) f.hallId = '';
-    const canQuote = !!f.countryId && !!f.cityId && !!f.hallId;
+    const asked = !!f.hallId && R().requestedThisWeek(S(), f.cityId, f.hallId, m);
+    const canQuote = !!f.countryId && !!f.cityId && !!f.hallId && !asked;
     const shows = m.shows.filter(s => !s.ended).map(s => [s.key, `${U().showTitle(s)} · ${fullDate(s.date)}`]);
     const setup = d ? `<p><b>${esc(d.venue.stadt)} · ${esc(d.hallName)}</b><br><span class="muted">${esc(context(d))}</span></p>`
       : `<div class="form-row">${select('countryId', 'Land', countries.map(c => [c.id, c.name]), f.countryId)}
@@ -50,7 +51,8 @@
       : `<div class="form-row">${select('mode', 'Mietvertrag', [['fixed','Einzeltermin'], ['bundle','Flexibles Paket']], f.mode)}
         ${f.mode === 'fixed' ? select('showKey', 'Showtermin', shows, f.showKey)
           : `<label class="ro"><span>Nutzungen</span><input type="number" min="2" max="${config.maxBundle}" step="1" class="field" data-vrent-field="count" value="${esc(f.count)}"></label>`}</div>
-        <div class="actions"><button type="button" class="btn primary" data-vrent="quote" ${busy || !canQuote ? 'disabled' : ''}>Angebot anfragen</button></div>`;
+        <div class="actions"><button type="button" class="btn primary" data-vrent="quote" ${busy || !canQuote ? 'disabled' : ''}>Angebot anfragen</button></div>
+        <p class="hint">${asked ? 'Für diese Halle wurde in dieser Spielwoche (' + esc(K.rules.contract.weekLabel(m)) + ') bereits ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.' : 'Pro Veranstaltungsort gibt es ein Angebot je Spielwoche.'}</p>`;
     const actions = d ? `<p>${terms(d)}</p><div class="actions"><button type="button" class="btn primary" data-vrent="accept" ${busy ? 'disabled' : ''}>Mietvertrag abschließen</button>
       <button type="button" class="btn text" data-vrent="discard" ${busy ? 'disabled' : ''}>Angebot verwerfen</button></div>` : U().empty('Die Bedingungen erscheinen mit dem Angebot.');
     const negotiate = !d ? U().empty('Frag zuerst ein Angebot an.') : d.counter
@@ -82,7 +84,7 @@
   });
   document.addEventListener('click', async e => {
     const act = e.target.closest('[data-vrent]')?.dataset.vrent;
-    if (!act || busy || K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
+    if (!act || e.target.closest('[data-vrent]').disabled || busy || K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
     const d = draft();
     const proposed = document.getElementById('venue-counter-price')?.value.trim();
     busy = true;
@@ -95,11 +97,11 @@
         if (st.drafts.venueRentOffer?.id !== d?.id || st.drafts.venueRentOffer?.price !== d?.price ||
           !!st.drafts.venueRentOffer?.counter !== !!d?.counter) throw new Error('Das Angebot wurde inzwischen geändert.');
         if (act === 'quote' && !d) st.drafts.venueRentOffer = R().quote(st, fields(), K.model);
-        else if (act === 'discard' && d) delete st.drafts.venueRentOffer;
+        else if (act === 'discard' && d) { R().rememberRequest(st, d, K.model); delete st.drafts.venueRentOffer; }
         else if (act === 'counter' && d && proposed) st.drafts.venueRentOffer = R().counter(d, proposed);
         else if (act === 'accept' && d) { R().sign(st, d, K.model); delete st.drafts.venueRentOffer; }
         else throw new Error('Bitte ein Gegenangebot eingeben.');
-      }, R().guards.concat('drafts/venueRentOffer'));
+      }, R().guards.concat(R().requestGuards, 'drafts/venueRentOffer'));
       if (act === 'accept') K.toast('Mietvertrag abgeschlossen · noch nichts abgebucht');
     } catch (err) { K.toast(err.message); }
     finally { busy = false; K.rebuild(); }

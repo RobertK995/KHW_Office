@@ -6,10 +6,10 @@ const { randomUUID } = require('node:crypto');
 
 function fixture() {
   const fixtures = new Map(), city = { id: 'koeln', name: 'Köln' }, country = { id: 'de', name: 'Deutschland', cities: [city] };
-  const K = { random: () => 0.5, MONTHS: ['Januar','Februar','März'], pick: a => a[0], randBetween: (a,b) => Math.round((a+b)/2) };
+  const K = { YEAR:4, random: () => 0.5, MONTHS: ['Januar','Februar','März'], pick: a => a[0], randBetween: (a,b) => Math.round((a+b)/2) };
   const ctx = vm.createContext({ window: { KHW: K, addEventListener() {} }, crypto: {randomUUID},
     localStorage: { setItem(k,v) { fixtures.set(k,v); }, getItem: k => fixtures.get(k) } });
-  for (const f of ['config','show','venue-rental']) vm.runInContext(fs.readFileSync(__dirname + '/../app/js/rules/' + f + '.js','utf8'),ctx);
+  for (const f of ['config','show','contract','venue-rental']) vm.runInContext(fs.readFileSync(__dirname + '/../app/js/rules/' + f + '.js','utf8'),ctx);
   const venue = { countryId:'de', cityId:'koeln', land:'Deutschland', stadt:'Köln', halle:'Klassische Sportarena' };
   const home = { ...venue, halle:'HK Casino' };
   K.mapVenues = {
@@ -22,7 +22,7 @@ function fixture() {
   const b = { ...a, key: 'b', date: {...a.date, week:3,day:16} };
   const c = { ...a, key: 'c', date: {...a.date, week:4,day:23} };
   const state = { shows: { a:{venue}, b:{venue}, c:{venue} }, bookings: [], game: {} };
-  return {K,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c]},venue,home};
+  return {K,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c],curDate:a.date,currentShow:a.key},venue,home};
 }
 
 test('packages reserve, release and consume one credit per show without upfront money', () => {
@@ -78,4 +78,42 @@ test('contract rent is stable and employee discount applies once in billing; mis
   K.conf.edit('halls', h => { delete h[venue.halle]; });
   assert.equal(R.settlement(state,a),null);
   assert.equal(R.settlement(state,{...a,venue:{...home,cityId:'invalid',stadt:'Bremen'}}),null);
+});
+
+test('one quote per city and hall per in-game week even after discarding or signing', () => {
+  const {K,R,state,a,b,m,venue} = fixture();
+  const form = {mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:2};
+  assert.throws(()=>R.quote(state,{...form,count:0},m), /Nutzungen wählen/);
+  const offer = R.quote(state,form,m);
+  const saved = JSON.parse(JSON.stringify(state));
+  assert.equal(R.requestedThisWeek(saved,venue.cityId,venue.halle,m),true);
+  assert.throws(()=>R.quote(saved,{...form,count:5},m), /bereits ein Angebot/);
+  assert.throws(()=>R.quote(saved,{...form,mode:'fixed',showKey:b.key},m), /bereits ein Angebot/);
+  R.sign(saved,offer,m);
+  assert.throws(()=>R.quote(saved,form,m), /bereits ein Angebot/);
+  const sameWeek = {...m,currentShow:'another-show',curDate:{...a.date,day:10}};
+  assert.throws(()=>R.quote(saved,form,sameWeek), /bereits ein Angebot/);
+  // Another real hall (not the home exception) may still be requested.
+  const otherHall = {...form,hallId:Object.keys(K.rules.show.HALLS).find(id=>id!==form.hallId&&id!==R.CASINO)};
+  assert.ok(R.quote(saved,otherHall,m));
+  const otherCity = {id:'bonn',name:'Bonn'};
+  K.mapVenues.available()[0].cities.push(otherCity);
+  assert.ok(R.quote(saved,{...form,cityId:otherCity.id},m));
+  const next = {...m,curDate:b.date,currentShow:b.key};
+  assert.ok(R.quote(saved,form,next));
+});
+
+test('legacy open offers count on discard or sign, without resetting a newer request', () => {
+  const {R,state,a,b,m,venue} = fixture();
+  const legacy = {venue};
+  R.rememberRequest(state,legacy,m);
+  assert.equal(R.requestedThisWeek(state,venue.cityId,venue.halle,m),true);
+  const later = {...m,curDate:b.date,currentShow:b.key};
+  const form = {mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:2};
+  const next = R.quote(state,form,later);
+  R.rememberRequest(state,{...legacy,requestWeek:'1-1'},later);
+  assert.equal(R.requestedThisWeek(state,venue.cityId,venue.halle,later),true);
+  assert.equal(next.requestWeek,'2-3');
+  state.game.currentShow=b.key;
+  assert.throws(()=>R.quote(state,form,m), /Spielwoche hat sich geändert/);
 });

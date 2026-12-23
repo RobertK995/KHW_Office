@@ -16,6 +16,21 @@
     return r;
   };
   const guards = ['venueRentals/deals', 'venueRentals/claims'];
+  const requestGuards = ['venueRentals/requests', 'game/currentShow'];
+  // Match Wrestler-Verträge: one request per venue and current in-game week,
+  // independent of requested date, package size, negotiation or signing.
+  const requestWeek = m => K.rules.contract.week(m);
+  const requestKey = (cityId, hallId) => JSON.stringify([cityId, hallId]);
+  const requestedThisWeek = (state, cityId, hallId, m) =>
+    state.venueRentals?.requests?.[requestKey(cityId, hallId)] === requestWeek(m);
+  function rememberRequest(state, offer, m) {
+    // Older, already-open offers have no request week. Conservatively count
+    // them on closing in the current week; never touch signed legacy deals.
+    const requests = (writable(state).requests ||= {});
+    const key = requestKey(offer.venue.cityId, offer.venue.halle);
+    if (!offer.requestWeek) requests[key] = requestWeek(m);
+    else if (offer.requestWeek === requestWeek(m)) requests[key] = offer.requestWeek;
+  }
   const dateId = d => d ? [d.year, d.month, d.day].join('/') : '';
   const week = d => d ? ((d.year * 12 + d.month) * 4 + d.week) : 0;
   const weekLabel = d => d ? `${K.MONTHS[d.month]}, Woche ${d.week}` : '–';
@@ -83,6 +98,10 @@
   function quote(state, form, m) {
     const c = conf(), loc = findVenue(state, form.cityId, form.hallId);
     if (!loc || form.hallId === CASINO) throw new Error('Bitte eine freigeschaltete Halle wählen.');
+    if (state.game?.currentShow != null && String(state.game.currentShow) !== String(m.currentShow))
+      throw new Error('Die Spielwoche hat sich geändert. Bitte versuche es erneut.');
+    if (requestedThisWeek(state, form.cityId, form.hallId, m))
+      throw new Error('Für diese Halle wurde in dieser Spielwoche bereits ein Angebot eingeholt. Nächster Versuch ab der nächsten Spielwoche.');
     if (!['fixed', 'bundle'].includes(form.mode)) throw new Error('Bitte eine Vertragsart auswählen.');
     const consent = (slot, fallback = '') => K.idbDrawSlot?.(slot, m, {
       show: loc.venue.stadt, contract: { price: loc.hall.price || K.rules.show.HALLS[form.hallId].rent.base, duration: form.mode },
@@ -115,8 +134,10 @@
         if (option === 'negative') price = CENT(price * (1 - c.tradeDiscount / 100));
       }
     }
-    return { id: crypto.randomUUID(), mode: form.mode, venue: loc.venue, hallName: loc.hall.label, date, showKey, count,
-      price, terms, counter: null };
+    const offer = { id: crypto.randomUUID(), mode: form.mode, venue: loc.venue, hallName: loc.hall.label, date, showKey, count,
+      price, terms, counter: null, requestWeek: requestWeek(m) };
+    rememberRequest(state, offer, m);
+    return offer;
   }
   function counter(offer, rawPrice) {
     const c = conf(), price = CENT(Number(rawPrice));
@@ -137,9 +158,10 @@
       if (dealsOf(state).some(d => d.mode === 'fixed' && d.showKey === offer.showKey && dateId(d.date) === dateId(offer.date) && sameVenue(d.venue, offer.venue)))
         throw new Error('Für diese Halle und Show gibt es bereits eine Zusage.');
     }
+    rememberRequest(state, offer, m);
     r.deals[offer.id] = { ...offer, signed: Date.now() };
     return r.deals[offer.id];
   }
   K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, findVenue, possible, claimOf,
-    settlement, assign, consume, quote, counter, sign, weekLabel };
+    settlement, assign, consume, quote, counter, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest };
 })(window.KHW);
