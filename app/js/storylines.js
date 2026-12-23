@@ -4,8 +4,8 @@
 // Diese Seite ist die Quelle für Card (rechte Spalte), Weeklie Roster, die Storyline-Vorschläge im Editor und das IDB.
 // Belohnung wie StoryBelohnung (Apps Script): Zufallsfaktoren × Wochen aktiv, dazu Bonus-Sterne je Main-Event-Beteiligtem.
 //
-// Standard: anlegen, geplante bearbeiten/starten/löschen, Punkte aktiver Storylines abhaken, abschließen.
-// Admin: alles bearbeiten (auch Punkte, Beteiligte, Startwoche und Status laufender und vergangener Storylines),
+// Standard: anlegen, alle Storylines bearbeiten, geplante starten/löschen, Punkte aktiver Storylines abhaken, abschließen.
+// Admin: zusätzlich Startwoche und Status bearbeiten,
 //        Punkte in jedem Stand abhaken, vergangene wieder öffnen (Belohnung auf Wunsch zurücknehmen), löschen.
 window.KHW = window.KHW || {};
 (function (K) {
@@ -59,7 +59,7 @@ window.KHW = window.KHW || {};
     if (s.status === 'planned') acts.push(`<button class="btn primary sm" data-story="start" data-id="${esc(s.id)}">${icon('play_arrow')}Starten</button>`);
     if (s.status === 'active' && total && done === total) acts.push(`<button class="btn primary sm" data-story="complete" data-id="${esc(s.id)}">${icon('emoji_events')}Abschließen</button>`);
     if (s.status === 'done' && admin()) acts.push(`<button class="btn tonal sm" data-story="reopen" data-id="${esc(s.id)}" title="Admin">${icon('undo')}Wieder öffnen</button>`);
-    if (s.status === 'planned' || admin()) acts.push(`<button class="btn icon" data-story="edit" data-id="${esc(s.id)}" title="${s.status === 'planned' ? 'Bearbeiten' : 'Admin: bearbeiten'}">${icon('edit')}</button>`);
+    acts.push(`<button class="btn icon" data-story="edit" data-id="${esc(s.id)}" title="Bearbeiten" aria-label="Storyline bearbeiten">${icon('edit')}</button>`);
     if (s.status === 'planned' || admin()) acts.push(`<button class="btn icon" data-story="del" data-id="${esc(s.id)}" title="Löschen">${icon('delete')}</button>`);
     return `<section class="card story-card st-${s.status}"><div class="card-b">
       <div class="story-head"><div><h3>${esc(s.title)}</h3><small>${u.showChip(s.show)} ${esc(when)}</small></div><span class="story-act">${acts.join('')}</span></div>
@@ -82,7 +82,7 @@ window.KHW = window.KHW || {};
         <span class="grow"></span><button class="btn tonal" data-story="assist">${icon('auto_awesome')}KI-Assistent</button><button class="btn tonal" data-story="new">${icon('add')}Storyline anlegen</button></div>`;
       const hint = tab === 'active' ? 'Punkte durch Klick abhaken. Sind alle erfüllt, wird die Storyline abgeschlossen und die Belohnung ausgezahlt (je länger aktiv, desto mehr).'
         : tab === 'planned' ? 'Ideen für später. „Starten“ macht sie ab dieser Woche aktiv.' : 'Abgeschlossene Storylines mit ihrer Belohnung.';
-      return `${bar}<p class="hint">${hint}${admin() ? ` <span class="admin-note">${icon('shield_person')} Admin: alles bearbeitbar, Punkte in jedem Stand abhaken, Startwoche ändern, vergangene wieder öffnen.</span>` : ''}</p>
+      return `${bar}<p class="hint">${hint}${admin() ? ` <span class="admin-note">${icon('shield_person')} Admin: Status und Startwoche ändern, Punkte in jedem Stand abhaken, vergangene wieder öffnen.</span>` : ''}</p>
         ${list.length ? `<div class="story-grid">${list.map(s => storyCard(m, s)).join('')}</div>` : K.ui.card('', K.ui.empty(tab === 'planned' ? 'Keine Ideen gespeichert.' : tab === 'done' ? 'Noch keine Storyline abgeschlossen.' : 'Keine aktive Storyline.'))}`;
     },
   };
@@ -115,15 +115,16 @@ window.KHW = window.KHW || {};
     const list = listOf(m);
     if (s) {
       const it = list.find(x => x.id === s.id);
+      if (!it || it.status !== s.status) { K.toast('Die Storyline hat sich inzwischen geändert. Bitte erneut öffnen.'); return; }
       // Erledigt-Haken bleiben bei Punkten mit gleichem Text erhalten
       it.steps = lines.map(t => ({ text: t, done: !!(it.steps.find(x => x.text === t) || {}).done }));
       Object.assign(it, { title, show: v.show, participants: people });
-      if (v.status && v.status !== it.status) {
+      if (admin() && v.status && v.status !== it.status) {
         if (v.status === 'done' && it.end === null) it.end = m.curWeek;
         if (v.status !== 'done') it.end = null;
         it.status = v.status;
       }
-      if (v.start !== undefined) it.start = v.start === '' ? null : Number(v.start);
+      if (admin() && v.start !== undefined) it.start = v.start === '' ? null : Number(v.start);
     } else {
       list.push({ id: 's' + Date.now().toString(36), title, show: v.show, status: v.status || 'planned', steps: lines.map(t => ({ text: t, done: false })),
         participants: people, start: v.status === 'active' ? m.curWeek : null, end: null, reward: null });
@@ -140,7 +141,7 @@ window.KHW = window.KHW || {};
     if (act === 'new') { dialog(null).then(v => { if (v) save(null, v); }); return; }
     if (!s) return;
     if (act === 'edit') dialog(s).then(v => { if (v) save(s, v); });
-    else if (act === 'start') { change(id, x => { x.status = 'active'; x.start = m.curWeek; }); K.toast(`${s.title} läuft ab ${K.weekText(m.curWeek, m.curYear)}`); }
+    else if (act === 'start') { if (s.status !== 'planned') return; change(id, x => { x.status = 'active'; x.start = m.curWeek; }); K.toast(`${s.title} läuft ab ${K.weekText(m.curWeek, m.curYear)}`); }
     else if (act === 'tick') {
       if (s.status !== 'active' && !admin()) return;
       const i = Number(b.dataset.i);
@@ -153,6 +154,7 @@ window.KHW = window.KHW || {};
       }
     } else if (act === 'complete') complete(id);
     else if (act === 'reopen') {
+      if (!admin() || s.status !== 'done') return;
       K.dialog.form({ title: `${s.title} wieder öffnen?`, icon: 'undo', ok: 'Wieder öffnen', text: s.reward ? `Belohnung damals: ${rewardText(s.reward)}` : '',
         fields: s.reward ? [{ id: 'revoke', label: 'Belohnung zurücknehmen (Skillpunkte, Sterne und Geld werden abgezogen)', type: 'checkbox', value: true }] : [] })
         .then(v => {
@@ -163,6 +165,7 @@ window.KHW = window.KHW || {};
           K.rebuild(); K.toast(`${it.title} ist wieder aktiv${r && v.revoke ? ' · Belohnung zurückgenommen' : ''}`);
         });
     } else if (act === 'del') {
+      if (s.status !== 'planned' && !admin()) return;
       K.dialog.confirm({ title: `${s.title} löschen?`, icon: 'delete', danger: true, ok: 'Löschen', text: s.reward ? 'Die bereits ausgezahlte Belohnung bleibt bestehen.' : 'Die Storyline verschwindet überall.' })
         .then(yes => { if (yes) { saveList(listOf(m).filter(x => x.id !== id)); K.toast(`${s.title} gelöscht`); } });
     }
