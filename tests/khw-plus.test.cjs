@@ -17,7 +17,7 @@ test('only the next unfinished Lucky7 show is eligible, with actual title and ma
   assert.equal(A.current({dueShow:{...s,ended:true}}),null);
   assert.equal(A.current({dueShow:{...s,series:'TryOut'}}),null);
   const html=K.views.khwplus.render(m);
-  assert.match(html,/Intro gemeinsam starten/);
+  assert.match(html,/Jetzt startet/);
   assert.match(html,/Lucky7 Folge 209/);
   assert.doesNotMatch(html,/E\.png/);
   assert.match(html,/class="kp-live"><i><\/i> LIVE/);

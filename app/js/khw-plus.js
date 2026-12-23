@@ -46,7 +46,7 @@ window.KHW = window.KHW || {};
     return '<div class="kp-poster"><div class="kp-glow" aria-hidden="true"></div>'+
       '<div class="kp-cast" aria-hidden="true">'+people.map(w=>'<img alt="" src="'+esc(w.image)+'" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">').join('')+'</div>'+
       '<div class="kp-shade"></div><div class="kp-feature"><div class="kp-live"><i></i> LIVE</div>'+logo('Lucky7','kp-lucky')+
-      '<button class="kp-play" type="button" data-kp="start">'+icon('play_arrow')+' Intro gemeinsam starten</button></div></div>';
+      '<button class="kp-play" type="button" data-kp="start">'+icon('play_arrow')+' Jetzt startet</button></div></div>';
   }
   function render(m){
     const s=current(m);

@@ -16,7 +16,7 @@
 .kp-cast img { position:relative; flex:1 1 32%; min-width:0; max-width:32%; height:115%; object-fit:cover; object-position:50% 30%; margin:0 -3%; filter:saturate(.88) contrast(1.05); -webkit-mask-image:radial-gradient(ellipse at 50% 46%,#000 27%,#000d 40%,#0007 60%,transparent 79%); mask-image:radial-gradient(ellipse at 50% 46%,#000 27%,#000d 40%,#0007 60%,transparent 79%); }
 .kp-cast img:nth-child(even) { transform:translateY(6%); }
 .kp-shade { position:absolute; inset:0; background:linear-gradient(90deg,#130e0e 0%,#130e0ee8 20%,#130e0e40 45%,transparent 65%),linear-gradient(0deg,#100e0ee6,transparent 40%); pointer-events:none; }
-.kp-feature { position:relative; display:flex; align-items:center; flex-direction:column; justify-content:center; width:42%; padding:32px clamp(20px,4vw,52px); gap:clamp(20px,2vw,28px); }
+.kp-feature { position:relative; display:flex; align-items:center; flex-direction:column; justify-content:center; width:31%; padding:42px clamp(12px,2vw,28px) 24px; gap:clamp(20px,2vw,28px); }
 .kp-live { color:var(--lucky); display:inline-flex; gap:8px; align-items:center; font-size:13px; font-weight:800; letter-spacing:.18em; }
 .kp-live i { background:var(--lucky); width:9px; height:9px; border-radius:100%; box-shadow:0 0 16px #f0594580; }
 .kp-lucky { width:min(270px,100%); max-height:220px; object-fit:contain; filter:drop-shadow(0 10px 25px #000b); }
