@@ -20,7 +20,10 @@ test('only the next unfinished Lucky7 show is eligible, with actual title and ma
   assert.match(html,/Intro gemeinsam starten/);
   assert.match(html,/Lucky7 Folge 209/);
   assert.doesNotMatch(html,/E\.png/);
-  assert.doesNotMatch(K.views.khwplus.render({dueShow:null}),/data-kp="start"/);
+  assert.match(html,/class="kp-live"><i><\/i> LIVE/);
+  const offline=K.views.khwplus.render({dueShow:null});
+  assert.doesNotMatch(offline,/data-kp="start"|kp-off-dot|class="kp-live"/);
+  assert.match(offline,/Der Stream ist verfügbar/);
 });
 test('start marked for current show, ignores previous sessions, old or other videos; calculates synchronized offset',()=>{
   const {s,A}=setup(),t=1000000;

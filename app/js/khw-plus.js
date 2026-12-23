@@ -52,7 +52,7 @@ window.KHW = window.KHW || {};
     const s=current(m);
     return K.frame(VIEW,{url:'khw.plus/live',cls:'kp-frame'},'<div class="kp-portal" data-kp-show="'+esc(key(s))+'">'+masthead()+
       (s?'<div class="kp-hero">'+poster(m,s)+'</div><div class="kp-meta"><div><h2>'+esc(title(s))+'</h2></div><div class="kp-controls"><span class="kp-status" role="status" aria-live="polite"></span><button class="kp-small" type="button" data-kp="join" hidden>'+icon('volume_up')+' Ton aktivieren</button><button class="kp-small" type="button" data-kp="back" hidden>'+icon('arrow_back')+' Zurück</button></div></div>':
-        '<div class="kp-off"><span class="kp-off-dot"></span>'+logo('Lucky7','kp-lucky')+'<h2>Aktuell nicht auf Sendung</h2><p>Das Intro ist verfügbar, sobald Lucky7 als nächste Show ansteht.</p></div>')+'</div>');
+        '<div class="kp-off">'+logo('Lucky7','kp-lucky')+'<h2>Aktuell nicht auf Sendung</h2><p>Der Stream ist verfügbar, sobald Lucky7 als nächste Show ansteht.</p></div>')+'</div>');
   }
   K.views[VIEW]={title:'KHW+',icon:'add',render};
   const group=K.NAV.find(x=>x[1].includes('stories'));
