@@ -49,6 +49,7 @@
 
   const SUBS = {
     shows: 'Alle Shows mit ihrer Card, rechts der Kalender',
+    khwplus: 'Gemeinsam auf Lucky7 einstimmen',
     weeklies: 'Der Kader je Show, Face und Heel gegenübergestellt',
     roster: 'Alle Wrestler aus der Datenbank',
     injuries: 'Verletzte Wrestler und ihre Behandlung',
@@ -137,7 +138,8 @@
     $('#nav-foot').innerHTML = `<b>${due ? K.esc(K.ui.showTitle(due)) : 'Saison beendet'}</b><span>${due ? `${K.MONTHS[due.date.month]}, Woche ${due.date.week} · ${K.WEEKDAYS[due.date.dow]}` : ''}</span><span>${K.eur(model.finance.balance, true)}</span>
       ${K.store.dirty && !cloudOn() ? `<button class="btn text reset" id="dummy-reset" title="Alle Änderungen im Klickdummy verwerfen; danach gilt wieder nur der Stand der Tabelle">${'<span class="ms sm">restart_alt</span>'}Klickdummy zurücksetzen</button>` : ''}`;
     try {
-      $('#content').innerHTML = K.renderView(state.view, model, state);
+      const html = K.renderView(state.view, model, state);
+      if (!K.khwPlus?.retain(state.view, model)) $('#content').innerHTML = html;
     } catch (e) {
       $('#content').innerHTML = `<p class="empty">Diese Ansicht konnte nicht aufgebaut werden: ${K.esc(e.message)}</p>`;
       console.error(e);
