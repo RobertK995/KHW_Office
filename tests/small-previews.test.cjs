@@ -35,7 +35,7 @@ test('Rent estimate follows cents at each stage, conditional discounts and packa
   assert.equal(r.conditionLo,36100); assert.equal(r.conditionHi,39900);
   assert.equal(r.best,32490);
   assert.equal(r.totalLo,97470); assert.equal(r.totalHi,126000);
-  const none=P.rentalEstimate({...c,conditionChance:0,counterChance:0},40000,1);
+  const none=P.rentalEstimate({...c,conditionChance:0,counterMax:0},40000,1);
   assert.equal(none.best,38000);
   assert.equal(P.rentalEstimate(c,40000,c.maxBundle+1),null);
   const round=P.rentalEstimate(c,1234.56,2);

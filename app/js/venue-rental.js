@@ -5,8 +5,21 @@
   const { esc, eur } = K;
   const S = () => K.store.state;
   const icon = name => U().icon(name);
-  const fields = () => K.state.venueRentForm ||= { countryId: 'de', cityId: 'koeln', hallId: '', mode: 'bundle', count: '3', showKey: '' };
-  const draft = () => S().drafts.venueRentOffer;
+  const fields = () => {
+    const d=K.model && R().legacyCurrent(S(),K.model);
+    return K.state.venueRentForm ||= { countryId:d?.venue.countryId || 'de', cityId:d?.venue.cityId || 'koeln', hallId:d?.venue.halle || '', mode:'bundle',count:'3',showKey:'' };
+  };
+  const draft = (m=K.model,f=fields()) => R().offerOf(S(),f.cityId,f.hallId,m);
+  const edit = d => (K.state.venueNegForms ||= {})[d.id] ||= {open:false,picks:[],proposal:'',price:''};
+  const confAI = () => Object.assign({aiSentences:3,aiMaxTokens:200},K.conf.get('contract') || {});
+  const world = () => Object.assign(K.conf.defaults('inbox'),K.conf.get('inbox') || {}).system;
+  const outcome = d => ({
+    abbruch:'Verhandlung abgebrochen. Kein Angebot mehr verfügbar.',
+    einig:'Einigung erzielt.',
+    mitte:'Letztes Gegenangebot der Hallenleitung.',
+    nein:'Gegenangebot abgelehnt. Das ursprüngliche Angebot bleibt bestehen.',
+  })[d.answer?.outcome] || '';
+  const btn = (label,act,cls='primary',disable=false) => `<button type="button" class="btn ${cls}" data-vrent="${act}" ${disable?'disabled':''}>${esc(label)}</button>`;
   const step = (no, title, body) => `<div class="form-step"><h4><b>${no}</b>${esc(title)}</h4>${body}</div>`;
   const select = (name, label, values, active) => `<label class="ro"><span>${esc(label)}</span><select class="field" data-vrent-field="${name}" ${values.length ? '' : 'disabled'}>
     <option value="" disabled hidden ${values.some(([id]) => String(id) === String(active)) ? '' : 'selected'}>Bitte wählen</option>${values.map(([id,text]) => `<option value="${esc(id)}" ${String(id) === String(active) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
@@ -31,7 +44,7 @@
       }).join('')}</tbody></table></div>`;
   }
   function render(m) {
-    const f = fields(), d = draft(), config = R().conf();
+    const f = fields(), config = R().conf();
     const countries = K.mapVenues.available(S());
     const country = countries.find(c => c.id === f.countryId);
     if (!country) { f.countryId = ''; f.cityId = ''; f.hallId = ''; }
@@ -40,32 +53,50 @@
     if (!city) { f.cityId = ''; f.hallId = ''; }
     const hallOpts = city ? K.mapVenues.halls(city).filter(h => h.id !== R().CASINO).map(h => [h.id, `${h.label} · ${K.fmt(h.capacity)} Plätze`]) : [];
     if (!hallOpts.some(([id]) => id === f.hallId)) f.hallId = '';
+    const d=draft(m,f), waiting=R().pending(d), active=R().activeOffer(d);
     const asked = !!f.hallId && R().requestedThisWeek(S(), f.cityId, f.hallId, m);
     const canQuote = !!f.countryId && !!f.cityId && !!f.hallId && !asked;
     const shows = m.shows.filter(s => !s.ended).map(s => [s.key, `${U().showTitle(s)} · ${fullDate(s.date)}`]);
-    const setup = d ? `<p><b>${esc(d.venue.stadt)} · ${esc(d.hallName)}</b><br><span class="muted">${esc(context(d))}</span></p>`
-      : `<div class="form-row">${select('countryId', 'Land', countries.map(c => [c.id, c.name]), f.countryId)}
+    const setup = `<div class="form-row">${select('countryId', 'Land', countries.map(c => [c.id, c.name]), f.countryId)}
           ${select('cityId', 'Stadt', cities.map(c => [c.id, c.name]), f.cityId)}
           ${select('hallId', 'Veranstaltungsort', hallOpts, f.hallId)}</div>`;
-    const offer = d ? `<p><b>${eur(d.price)} pro Show</b><br><span class="muted">Keine Vorauszahlung. Der Mitarbeiterrabatt kommt erst bei der Showabrechnung dazu.</span></p>`
+    const lockedHint = `<p class="hint">Für diese Halle wurde in dieser Spielwoche (${esc(K.rules.contract.weekLabel(m))}) bereits ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.</p>`;
+    const unavailable=d && !active && !d.accepted;
+    const offer = d ? `<p><b>${esc(context(d))}</b><br>${waiting ? 'Die Hallenleitung überlegt …' : unavailable ? 'Kein Angebot mehr verfügbar' : '<b>'+eur(d.price)+' pro Show</b>'}<br><span class="muted">Keine Vorauszahlung. Der Mitarbeiterrabatt kommt erst bei der Showabrechnung dazu.</span></p>${lockedHint}`
       : `<div class="form-row">${select('mode', 'Mietvertrag', [['fixed','Einzeltermin'], ['bundle','Flexibles Paket']], f.mode)}
         ${f.mode === 'fixed' ? select('showKey', 'Showtermin', shows, f.showKey)
           : `<label class="ro"><span>Nutzungen</span><input type="number" min="2" max="${config.maxBundle}" step="1" class="field" data-vrent-field="count" value="${esc(f.count)}"></label>`}</div>
-        <div class="actions"><button type="button" class="btn primary" data-vrent="quote" ${busy || !canQuote ? 'disabled' : ''}>Angebot anfragen</button></div>
-        <p class="hint">${asked ? 'Für diese Halle wurde in dieser Spielwoche (' + esc(K.rules.contract.weekLabel(m)) + ') bereits ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.' : 'Pro Veranstaltungsort gibt es ein Angebot je Spielwoche.'}</p>`;
-    const actions = d ? `<p>${terms(d)}</p><div class="actions"><button type="button" class="btn primary" data-vrent="accept" ${busy ? 'disabled' : ''}>Mietvertrag abschließen</button>
-      <button type="button" class="btn text" data-vrent="discard" ${busy ? 'disabled' : ''}>Angebot verwerfen</button></div>` : U().empty('Die Bedingungen erscheinen mit dem Angebot.');
-    const negotiate = !d ? U().empty('Frag zuerst ein Angebot an.') : d.counter
-      ? `<p>${d.counter.agreed ? 'Gegenangebot angenommen.' : 'Gegenangebot abgelehnt. Das vorherige Angebot bleibt bestehen.'}</p>`
-      : `<p class="hint">Du kannst einmal einen niedrigeren Preis pro Show vorschlagen.</p>
-         <label class="ro"><span>Gegenangebot (€ pro Show)</span><input type="number" min="0" step="0.01" class="field" id="venue-counter-price"></label>
-         <div class="actions"><button type="button" class="btn tonal" data-vrent="counter" ${busy || !d.price ? 'disabled' : ''}>Gegenangebot machen</button></div>`;
+        <div class="actions">${btn('Angebot anfragen','quote','primary',busy||!canQuote)}</div>
+        ${asked ? lockedHint : '<p class="hint">Pro Veranstaltungsort gibt es ein Angebot je Spielwoche.</p>'}`;
+    const actions = !d ? U().empty('Die Bedingungen erscheinen mit dem Angebot.')
+      : waiting ? '<p class="hint">Die Antwort wird gerade geschrieben.</p>'
+      : d.accepted ? `<div class="notice ok">${icon('task_alt')}<div><b>Mietvertrag abgeschlossen.</b><span>Steht unten im Archiv.</span></div></div><p>${terms(d)}</p>`
+      : d.discarded || d.answer?.outcome==='abbruch' ? `<div class="notice">${icon('event_busy')}<div><b>${d.discarded?'Angebot verworfen.':'Verhandlung abgebrochen.'}</b><span>Ein neues Angebot gibt es ab der nächsten Spielwoche.</span></div></div>`
+      : `<p>${terms(d)}</p><div class="actions">${btn('Mietvertrag abschließen','accept','primary',busy)}${btn('Angebot verwerfen','discard','text',busy)}</div>`;
+    const form=d && edit(d);
+    const results=new Map((d?.answer?.results || []).map(r=>[r.name,r.result]));
+    const checks=d && `<ul class="checks ${!d.answer && form.open ? 'live' : ''}">${(d.rolls || m.contract.skills).map(r=>{
+      const on=(d.answer?d.picks:form.picks || []).includes(r.name);
+      return `<li class="${on?'on':''}" ${!d.answer && !d.counter && active && form.open ? 'data-vrent="pick" data-skill="'+esc(r.name)+'"':''}><span class="tick">${on?icon('check'):''}</span><span>${esc(r.name)}</span>${on && !waiting && results.has(r.name)?U().resChip(results.get(r.name)):''}<b title="Stufe">${K.fmt(r.lvl)}</b></li>`;
+    }).join('')}</ul>`;
+    const mine=d && [d.proposal,d.counterPrice!=null?'Gegenangebot: '+eur(d.counterPrice):''].filter(Boolean).join('\n');
+    const talk=d?.answer && U().thread([mine?{who:'me',text:mine}:null,!waiting?{who:'gm',text:d.answer.text}:null].filter(Boolean));
+    const negotiate = !d ? U().empty('Frag zuerst ein Angebot an.')
+      : d.answer ? checks+talk+(waiting ? '<p class="hint">Die Hallenleitung antwortet gerade …</p>' :
+        `<p class="hint">${esc(outcome(d))}</p>${d.answer.placeholder && !d.accepted && !d.discarded ? '<p class="hint">Antwort nach Regel. Die KI kann erneut gefragt werden, ohne neu zu würfeln.</p>'+btn('KI erneut fragen','retry','tonal',busy):''}`)
+      : d.counter ? `<p>${d.counter.agreed?'Gegenangebot angenommen.':'Gegenangebot abgelehnt. Das ursprüngliche Angebot bleibt bestehen.'}</p>`
+      : !active ? '<p class="hint">Keine Verhandlung.</p>'
+      : form.open ? `<p class="hint">Wähle die Fertigkeiten. Die Würfe der Spielleitung bleiben verdeckt.</p>${checks}
+        <label class="ro"><span>Unser Vorschlag</span><textarea class="field area" id="venue-proposal" rows="3" placeholder="Was bieten wir an, worauf bestehen wir?">${esc(form.proposal)}</textarea></label>
+        <label class="ro"><span>Gegenangebot (€ pro Show)</span><input type="number" min="0" step="0.01" class="field" id="venue-counter-price" value="${esc(form.price)}"><small>Leer lassen, um nur Bedingungen zu verhandeln.</small></label>
+        <div class="actions">${btn('Verhandlung starten','negotiate','primary',busy)}${btn('Abbrechen','close-neg','text',busy)}</div>`
+      : `<p class="hint">Einmal nachverhandeln: Fertigkeitswürfe bestimmen Preis und Ausgang. Bei einem Abbruch entfällt das Angebot.</p>${btn('Nachverhandeln','open-neg','tonal',busy)}`;
     return `<p class="hint">Nur freigeschaltete Hallen. Das HK Casino bleibt in Köln ohne Vertrag zum Festpreis verfügbar.</p>
       <div class="contract-layout"><section class="card form-card"><header class="card-h"><h3>Mietdetails</h3></header>
         ${step('01','Land, Stadt und Veranstaltungsort',setup)}${step('02','Angebot',offer)}${step('03','Bedingungen',actions)}</section>
       <div class="contract-side"><section class="card"><header class="card-h"><h3>Mietübersicht</h3></header><div class="card-b">
         <dl class="summary"><dt>Veranstaltungsort</dt><dd>${d ? esc(d.venue.stadt + ' · ' + d.hallName) : '–'}</dd>
-        <dt>Vertrag</dt><dd>${d ? esc(context(d)) : '–'}</dd><dt>Preis pro Show</dt><dd>${d ? eur(d.price) : '–'}</dd>
+        <dt>Vertrag</dt><dd>${d ? esc(context(d)) : '–'}</dd><dt>Preis pro Show</dt><dd>${d && !waiting && !unavailable ? eur(d.price) : '–'}</dd>
         <dt>Heute fällig</dt><dd>${eur(0)}</dd><dt>Kontostand</dt><dd>${eur(m.finance.balance)}</dd></dl></div></section>
         <section class="card"><header class="card-h"><h3>Verhandlung</h3></header><div class="card-b">${negotiate}</div></section></div></div>
       ${U().card('Abgeschlossene Mietverträge',archive(m),{icon:'history_edu',cls:'archive'})}`;
@@ -73,37 +104,101 @@
   K.renderVenueRental = render;
   document.addEventListener('change', e => {
     const k = e.target.dataset?.vrentField;
-    if (!k || draft() || busy) return;
+    if (!k || busy || (draft() && !['countryId','cityId','hallId'].includes(k))) return;
     fields()[k] = e.target.value;
     if (k === 'countryId') fields().cityId = '';
     if (k === 'countryId' || k === 'cityId') fields().hallId = '';
     if (['countryId', 'cityId', 'hallId', 'mode'].includes(k)) K.render();
   });
   document.addEventListener('input', e => {
+    if (K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
     if (e.target.dataset?.vrentField === 'count') fields().count = e.target.value;
+    const d=draft(); if (!d) return;
+    if (e.target.id==='venue-proposal') edit(d).proposal=e.target.value;
+    if (e.target.id==='venue-counter-price') edit(d).price=e.target.value;
   });
+
+  function aiMessages(d) {
+    const c=confAI(), a=d.answer;
+    const result=a.outcome==='abbruch'?'Die Verhandlung wird abgebrochen, das Angebot entfällt.':
+      a.outcome==='nein'?'Das Gegenangebot wird abgelehnt. Ursprünglicher Preis und Bedingungen bleiben.':
+      `Einigung oder letztes Angebot: ${eur(d.price)} pro Show.`;
+    return [{role:'system',content:`${world()} Du sprichst als Hallenleitung, höchstens ${c.aiSentences} Sätze. Du darfst den festgelegten Ausgang, den Preis, den Termin und die Nutzungszahl nicht ändern.`},
+      {role:'user',content:[`Hallenmiete: ${d.hallName}, ${d.venue.stadt}, ${d.venue.land}. ${context(d)}.`,
+        `Erstangebot ${eur(d.initialPrice)} pro Show; Bedingungen: ${(d.initialTerms||[]).join('; ') || 'keine'}.`,
+        d.proposal?'Vorschlag von KHW: '+d.proposal:'',
+        d.counterPrice!=null?'Gegenangebot: '+eur(d.counterPrice):'',
+        'Fertigkeitswürfe: '+(a.results||[]).map(r=>r.name+' ('+r.result+')').join(', '),
+        'Ausgang steht fest: '+result,
+        'Schreibe nur die Antwort der Hallenleitung in wörtlicher Rede.'+(a.outcome==='einig'||a.outcome==='mitte'?' Letzte Zeile: [Bedingungen: vereinbarte Bedingungen knapp, mit ; getrennt, ohne Preis/Termin/Nutzungszahl, oder „keine“]':'')
+      ].filter(Boolean).join('\n')}];
+  }
+  async function answerAI(snap,token) {
+    let raw,error;
+    try {raw=await K.ai.chat(aiMessages(snap),{maxTokens:confAI().aiMaxTokens});}
+    catch(e){error=e.message||String(e);}
+    const persist = () => K.store.venueTransaction(st=>{
+      const current=st.venueRentals?.offers?.[R().keyOf(snap)];
+      if (current?.id!==snap.id) return;
+      const next=R().finishAnswer(current,token,raw,error);
+      if(next) R().saveOffer(st,next);
+    },['venueRentals/offers']);
+    try { await persist(); }
+    catch(e) {
+      // The other player may have edited a different hall while the AI wrote.
+      // Retry saving the same response after reconciliation, never call AI again here.
+      try { await persist(); }
+      catch(err) { K.toast('Antwort konnte nicht gespeichert werden. Bitte nach dem Abgleich erneut versuchen.'); }
+    }
+    K.onRemoteChange();
+
+  }
+
   document.addEventListener('click', async e => {
-    const act = e.target.closest('[data-vrent]')?.dataset.vrent;
-    if (!act || e.target.closest('[data-vrent]').disabled || busy || K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
-    const d = draft();
-    const proposed = document.getElementById('venue-counter-price')?.value.trim();
-    busy = true;
+    const el=e.target.closest('[data-vrent]'), act=el?.dataset.vrent;
+    if (!act || el.disabled || busy || K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
+    const m=K.model, f={...fields()}, d=draft(m,f);
+    if (['open-neg','close-neg','pick'].includes(act)) {
+      if (!R().activeOffer(d)||d.answer||d.counter) return;
+      const n=edit(d);
+      if(act==='open-neg') n.open=true;
+      else if(act==='close-neg') Object.assign(n,{open:false,picks:[],proposal:'',price:''});
+      else n.picks=n.picks.includes(el.dataset.skill)?n.picks.filter(x=>x!==el.dataset.skill):n.picks.concat(el.dataset.skill);
+      K.render(); return;
+    }
+    const token=crypto.randomUUID(), edits=d && {...edit(d),picks:[...edit(d).picks]};
+    let aiSnap=null;
+    busy=true;
     try {
-      if (act === 'accept' && d && !await K.dialog.confirm({
-        title: 'Mietvertrag abschließen?', ok: 'Abschließen', icon: 'contract',
-        text: `${d.hallName} · ${context(d)}\n${eur(d.price)} pro Show\n\nBezahlt wird erst beim Showabrechnen.`,
+      if (act==='accept' && d && !await K.dialog.confirm({
+        title:'Mietvertrag abschließen?',ok:'Abschließen',icon:'contract',
+        text:`${d.hallName} · ${context(d)}\n${eur(d.price)} pro Show\n\nBezahlt wird erst beim Showabrechnen.`
       })) return;
-      await K.store.venueTransaction(st => {
-        if (st.drafts.venueRentOffer?.id !== d?.id || st.drafts.venueRentOffer?.price !== d?.price ||
-          !!st.drafts.venueRentOffer?.counter !== !!d?.counter) throw new Error('Das Angebot wurde inzwischen geändert.');
-        if (act === 'quote' && !d) st.drafts.venueRentOffer = R().quote(st, fields(), K.model);
-        else if (act === 'discard' && d) { R().rememberRequest(st, d, K.model); delete st.drafts.venueRentOffer; }
-        else if (act === 'counter' && d && proposed) st.drafts.venueRentOffer = R().counter(d, proposed);
-        else if (act === 'accept' && d) { R().sign(st, d, K.model); delete st.drafts.venueRentOffer; }
-        else throw new Error('Bitte ein Gegenangebot eingeben.');
-      }, R().guards.concat(R().requestGuards, 'drafts/venueRentOffer'));
-      if (act === 'accept') K.toast('Mietvertrag abgeschlossen · noch nichts abgebucht');
-    } catch (err) { K.toast(err.message); }
-    finally { busy = false; K.rebuild(); }
+      aiSnap=await K.store.venueTransaction(st=>{
+        R().assertWeek(st,m);
+        const current=R().offerOf(st,f.cityId,f.hallId,m);
+        if (JSON.stringify(current||null)!==JSON.stringify(d||null)) throw new Error('Das Angebot wurde inzwischen geändert.');
+        R().migrateLegacy(st,m);
+        const fresh=R().offerOf(st,f.cityId,f.hallId,m);
+        if (act==='quote' && !fresh) {R().quote(st,f,m);return null;}
+        if (!fresh) throw new Error('Das Angebot ist nicht mehr verfügbar.');
+        if (act==='retry') {
+          const claimed=R().claimAnswer(fresh,token);
+          R().saveOffer(st,claimed);return claimed;
+        }
+        if (!R().activeOffer(fresh)||R().pending(fresh)) throw new Error('Dieses Angebot ist nicht mehr verfügbar.');
+        if (act==='discard') R().saveOffer(st,{...fresh,discarded:true});
+        else if (act==='accept') {R().sign(st,fresh,m);R().saveOffer(st,{...fresh,accepted:true});}
+        else if (act==='negotiate') {
+          const negotiated=R().negotiate(fresh,edits,m);
+          const claimed=R().claimAnswer(negotiated,token);
+          R().saveOffer(st,claimed);return claimed;
+        } else throw new Error('Unbekannte Aktion.');
+        return null;
+      },R().guards.concat(R().requestGuards));
+      if(act==='accept') K.toast('Mietvertrag abgeschlossen · noch nichts abgebucht');
+    } catch(err){K.toast(err.message);}
+    finally {busy=false;K.rebuild();}
+    if(aiSnap) await answerAI(aiSnap,token);
   });
 })(window.KHW);

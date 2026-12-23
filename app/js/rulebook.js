@@ -119,8 +119,9 @@ window.KHW = window.KHW || {};
       ${pct('delayChance', 'Chance auf einen Ersatztermin', 'Bei Einzelterminen kann dieselbe Show am selben Wochentag eine Spielwoche später angeboten werden, sofern eine passende Show existiert.')}
       ${pct('conditionChance', 'Chance auf eine zusätzliche Bedingung', 'Text aus den zugeordneten IDB-Listen.')}
       ${pct('tradeDiscount', 'Nachlass bei negativer Bedingung', 'Wird auf das erste Angebot angewandt, wenn eine negative Bedingung gezogen wurde.')}
-      ${pct('counterMax', 'Maximaler Preisnachlass im Gegenangebot', 'Bezugswert ist der angebotene Preis pro Show.')}
-      ${pct('counterChance', 'Chance auf Annahme des Gegenangebots', 'Ein Versuch je Angebot. Bei Absage bleibt das ursprüngliche Angebot gültig.')}
+      ${pct('counterMax', 'Maximaler Preisnachlass im Gegenangebot', 'Bezugswert ist der angebotene Preis pro Show. Die Fertigkeitswürfe erlauben wie bei Wrestlern höchstens 35 % Nachlass.')}
+      ${row('Verhandlung', '<span class="muted">Fertigkeitswürfe wie bei Wrestler-Verträgen</span>', 'Ein Versuch pro Angebot. Fertigkeitswürfe bestimmen Preis und Abbruch, nach den Regeln unter Vertrag. Die KI formuliert erst bei der Nachverhandlung (KI-Einstellungen unter Vertrag).')}
+      <p class="hint">Pro Veranstaltungsort gilt ein Angebot je Spielwoche, auch bei Verwerfen oder Abbruch. Offene Angebote verfallen zum Wochenwechsel.</p>
       <p class="hint">Die Miete wird erst beim Showabrechnen fällig. Dort bleibt der Mitarbeiterrabatt wählbar.</p>
       <a class="btn tonal sm" href="#idbmap" data-set="idbMapCategory" data-value="Hallenmiete">IDB-Listen zuordnen</a></div></section>${K.rulePreview.rent()}`;
   }

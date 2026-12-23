@@ -9,6 +9,8 @@ function fixture() {
   const K = { YEAR:4, random: () => 0.5, MONTHS: ['Januar','Februar','März'], pick: a => a[0], randBetween: (a,b) => Math.round((a+b)/2) };
   const ctx = vm.createContext({ window: { KHW: K, addEventListener() {} }, crypto: {randomUUID},
     localStorage: { setItem(k,v) { fixtures.set(k,v); }, getItem: k => fixtures.get(k) } });
+  vm.runInContext(fs.readFileSync(__dirname+'/../app/js/core.js','utf8'),ctx);
+  K.rand=n=>Math.floor(K.random()*n);
   for (const f of ['config','show','contract','venue-rental']) vm.runInContext(fs.readFileSync(__dirname + '/../app/js/rules/' + f + '.js','utf8'),ctx);
   const venue = { countryId:'de', cityId:'koeln', land:'Deutschland', stadt:'Köln', halle:'Klassische Sportarena' };
   const home = { ...venue, halle:'HK Casino' };
@@ -22,7 +24,7 @@ function fixture() {
   const b = { ...a, key: 'b', date: {...a.date, week:3,day:16} };
   const c = { ...a, key: 'c', date: {...a.date, week:4,day:23} };
   const state = { shows: { a:{venue}, b:{venue}, c:{venue} }, bookings: [], game: {} };
-  return {K,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c],curDate:a.date,currentShow:a.key},venue,home};
+  return {K,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c],curDate:a.date,currentShow:a.key,contract:{skills:[{name:'Handwerk',lvl:40},{name:'Redekunst',lvl:40}]}},venue,home};
 }
 
 test('packages reserve, release and consume one credit per show without upfront money', () => {
@@ -64,7 +66,7 @@ test('fixed agreements follow only the accepted date and show, including alterna
 test('contract rent is stable and employee discount applies once in billing; missing venue never falls back', () => {
   const {K,R,state,a,m,venue,home} = fixture();
   const original = R.quote(state,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:3},m);
-  const negotiated = R.counter(original,'76000');
+  const negotiated = R.negotiate(original,{price:'76000',picks:['Handwerk']},m);
   const deal = R.sign(state,negotiated,m);
   assert.equal(deal.price,76000);
   K.conf.edit('halls', h => { h[venue.halle].rent.base=115000; });
@@ -116,4 +118,81 @@ test('legacy open offers count on discard or sign, without resetting a newer req
   assert.equal(next.requestWeek,'2-3');
   state.game.currentShow=b.key;
   assert.throws(()=>R.quote(state,form,m), /Spielwoche hat sich geändert/);
+});
+
+test('independent weekly offers persist by city and hall and expire without touching signed contracts', () => {
+  const {K,R,state,a,b,m,venue}=fixture();
+  const form={mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:2};
+  const first=R.quote(state,form,m);
+  const other=R.quote(state,{...form,hallId:Object.keys(K.rules.show.HALLS).find(id=>id!==venue.halle&&id!==R.CASINO)},m);
+  assert.equal(R.offerOf(state,venue.cityId,venue.halle,m).id,first.id);
+  assert.equal(R.offerOf(state,other.venue.cityId,other.venue.halle,m).id,other.id);
+  R.saveOffer(state,{...first,discarded:true});
+  assert.equal(R.activeOffer(R.offerOf(state,venue.cityId,venue.halle,m)),false);
+  assert.throws(()=>R.quote(state,form,m),/bereits ein Angebot/);
+  const signed=R.sign(state,other,m);
+  const next={...m,curDate:b.date,currentShow:b.key};
+  assert.equal(R.offerOf(state,venue.cityId,venue.halle,next),null);
+  assert.throws(()=>R.sign(state,first,next),/nicht mehr verfügbar/);
+  assert.equal(R.dealsOf(state)[0].id,signed.id);
+  assert.ok(R.quote(state,form,next));
+});
+
+test('one skill negotiation determines price and abort, with no second offer', () => {
+  const {R,state,m,venue}=fixture();
+  const first=R.quote(state,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:2},m);
+  const good=R.negotiate(first,{price:'76000',picks:['Handwerk'],proposal:'Günstiger Aufbau'},m);
+  assert.equal(good.answer.outcome,'einig');
+  assert.equal(good.price,76000);
+  assert.equal(good.answer.results[0].result,'Voller Erfolg');
+  assert.equal(good.initialPrice,first.price);
+  assert.throws(()=>R.negotiate(good,{price:'74000',picks:['Handwerk']},m),/bereits nachverhandelt/);
+  const bad={...first,rolls:[{name:'A',lvl:0,roll:40},{name:'B',lvl:0,roll:40}]};
+  const abort=R.negotiate(bad,{price:'76000',picks:['A','B']},m);
+  assert.equal(abort.answer.outcome,'abbruch');
+  assert.equal(R.activeOffer(abort),false);
+  assert.throws(()=>R.sign(state,abort,m),/nicht mehr verfügbar/);
+  const rejected=R.negotiate(bad,{price:'76000',picks:['A']},m);
+  assert.equal(rejected.answer.outcome,'nein');
+  assert.equal(rejected.price,first.price);
+  const middle=R.negotiate(first,{price:'72000',picks:[]},m);
+  assert.equal(middle.answer.outcome,'mitte');
+  assert.equal(middle.price,76800);
+  assert.throws(()=>R.negotiate(first,{price:'70000',picks:[]},m),/höchstens/);
+});
+
+test('AI claim, failure, retry and completion never change outcome, price or date', () => {
+  const {K,R,state,a,b,m,venue}=fixture();
+  K.conf.edit('venueRental', c=>{c.delayChance=100});
+  const first=R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:venue.halle,showKey:a.key},m);
+  const d=R.negotiate(first,{price:'',picks:['Handwerk'],proposal:'Bühnenaufbau vorher'},m);
+  const claim=R.claimAnswer(d,'one',1000);
+  assert.throws(()=>R.claimAnswer(claim,'other',1100),/bereits geschrieben/);
+  assert.equal(R.finishAnswer(claim,'other','Falsch'),null);
+  const failed=R.finishAnswer(claim,'one',null,'offline');
+  assert.equal(failed.answer.placeholder,true);
+  const retry=R.claimAnswer(failed,'two',1100);
+  assert.equal(R.finishAnswer(retry,'one','late'),null);
+  const done=R.finishAnswer(retry,'two','Einverstanden. [Bedingungen: Aufbau vorher]',null);
+  assert.equal(done.answer.text,'Einverstanden.');
+  assert.equal(done.answer.placeholder,false);
+  assert.equal(done.price,d.price);
+  assert.equal(done.showKey,b.key);
+  assert.equal(done.answer.outcome,d.answer.outcome);
+  assert.ok(done.terms.includes('Aufbau vorher'));
+  assert.ok(done.terms.some(t=>t.includes('Ersatztermin')));
+  assert.equal(R.finishAnswer({...retry,accepted:true},'two','late'),null);
+});
+
+test('old shared offer migrates without reroll; already negotiated legacy stays negotiated', () => {
+  const {R,state,m,venue}=fixture();
+  const old={id:'legacy',venue,mode:'bundle',count:3,price:54321,terms:['Alt'],counter:{price:54321,agreed:true}};
+  state.drafts={venueRentOffer:old};
+  assert.equal(R.offerOf(state,venue.cityId,venue.halle,m).id,'legacy');
+  R.migrateLegacy(state,m);
+  assert.equal(state.drafts.venueRentOffer,undefined);
+  const saved=R.offerOf(state,venue.cityId,venue.halle,m);
+  assert.equal(saved.price,54321);
+  assert.throws(()=>R.negotiate(saved,{price:'50000',picks:[]},m),/bereits nachverhandelt/);
+  assert.equal(R.sign(state,saved,m).price,54321);
 });

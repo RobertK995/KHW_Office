@@ -4,7 +4,7 @@
   const CASINO = 'HK Casino';
   const CENT = n => Math.round(n * 100) / 100;
   const DEFAULTS = { swing: 5, maxBundle: 10, delayChance: 20, conditionChance: 65, tradeDiscount: 5,
-    counterMax: 10, counterChance: 70 };
+    counterMax: 10 };
   const conf = () => ({ ...DEFAULTS, ...K.conf.get('venueRental') });
   const rng = () => K.random();
   const chance = n => rng() * 100 < n;
@@ -16,13 +16,64 @@
     return r;
   };
   const guards = ['venueRentals/deals', 'venueRentals/claims'];
-  const requestGuards = ['venueRentals/requests', 'game/currentShow'];
+  const requestGuards = ['venueRentals/requests', 'venueRentals/offers', 'drafts/venueRentOffer', 'game/currentShow'];
   // Match Wrestler-Verträge: one request per venue and current in-game week,
   // independent of requested date, package size, negotiation or signing.
   const requestWeek = m => K.rules.contract.week(m);
   const requestKey = (cityId, hallId) => JSON.stringify([cityId, hallId]);
+  const keyOf = offer => requestKey(offer.venue.cityId, offer.venue.halle);
+  const oldDraft = state => state.drafts?.venueRentOffer;
+  const legacyCurrent = (state, m) => {
+    const d = oldDraft(state);
+    return d && (!d.requestWeek || d.requestWeek === requestWeek(m)) ? d : null;
+  };
+  function offerOf(state, cityId, hallId, m) {
+    const key = requestKey(cityId, hallId);
+    const stored=state.venueRentals?.offers?.[key];
+    const d = stored?.requestWeek === requestWeek(m) ? stored : legacyCurrent(state,m);
+    return d && keyOf(d) === key && (!d.requestWeek || d.requestWeek === requestWeek(m)) ? d : null;
+  }
   const requestedThisWeek = (state, cityId, hallId, m) =>
-    state.venueRentals?.requests?.[requestKey(cityId, hallId)] === requestWeek(m);
+    !!offerOf(state, cityId, hallId, m) || state.venueRentals?.requests?.[requestKey(cityId, hallId)] === requestWeek(m);
+  const saveOffer = (state, offer) => ((writable(state).offers ||= {})[keyOf(offer)] = offer);
+  function migrateLegacy(state, m) {
+    const old = oldDraft(state);
+    if (!old) return;
+    if (legacyCurrent(state, m)) {
+      const offer = {...old, requestWeek: requestWeek(m)};
+      if (state.venueRentals?.offers?.[keyOf(offer)]?.requestWeek !== requestWeek(m)) saveOffer(state, offer);
+      rememberRequest(state, offer, m);
+    }
+    delete state.drafts.venueRentOffer;
+  }
+  function assertWeek(state, m) {
+    if (state.game?.currentShow != null && String(state.game.currentShow) !== String(m.currentShow))
+      throw new Error('Die Spielwoche hat sich geändert. Bitte versuche es erneut.');
+  }
+  const rollsFor = m => (m.contract?.skills || []).map(s => ({name:s.name, lvl:s.lvl, roll: K.rand(41 - (s.lvl || 0) / 2)}));
+  const pending = (d, now = Date.now()) => !!d?.answer?.pending && now - d.answer.pending.at < 120000;
+  const activeOffer = d => !!d && !d.accepted && !d.discarded && d.answer?.outcome !== 'abbruch';
+  function claimAnswer(offer, token, now=Date.now()) {
+    if (!offer.answer?.placeholder || pending(offer,now))
+      throw new Error('Die Antwort wird bereits geschrieben oder ist abgeschlossen.');
+    if (offer.accepted || offer.discarded) throw new Error('Dieses Angebot ist abgeschlossen.');
+    return {...offer, answer:{...offer.answer, pending:{token,at:now},error:null}};
+  }
+  function finishAnswer(offer, token, raw, error) {
+    if (offer?.answer?.pending?.token !== token || offer.accepted || offer.discarded) return null;
+    const a=offer.answer;
+    if (error) return {...offer,answer:{...a,pending:null,error:String(error)}};
+    const tag=String(raw || '').match(/\[Bedingungen:\s*([^\]]*)\]/i);
+    const text=String(raw || '').replace(/\[(Bedingungen|Probe|Merken):[^\]]*\]/gi,'').trim();
+    if (!text) return {...offer,answer:{...a,pending:null,error:'Leere KI-Antwort'}};
+    // KI formuliert nur die Vereinbarung; Preis, Datum, Anzahl und Ausgang bleiben reiner Regelwert.
+    let terms=offer.terms;
+    if (tag && ['einig','mitte'].includes(a.outcome)) {
+      const parsed=tag[1].split(';').map(x=>x.trim()).filter(x=>x&&!/^keine\.?$/i.test(x));
+      if(parsed.length || offer.proposal) terms=[...new Set([...(offer.dateTerms || []),...parsed])];
+    }
+    return {...offer,terms,answer:{...a,text,placeholder:false,pending:null,error:null}};
+  }
   function rememberRequest(state, offer, m) {
     // Older, already-open offers have no request week. Conservatively count
     // them on closing in the current week; never touch signed legacy deals.
@@ -98,8 +149,7 @@
   function quote(state, form, m) {
     const c = conf(), loc = findVenue(state, form.cityId, form.hallId);
     if (!loc || form.hallId === CASINO) throw new Error('Bitte eine freigeschaltete Halle wählen.');
-    if (state.game?.currentShow != null && String(state.game.currentShow) !== String(m.currentShow))
-      throw new Error('Die Spielwoche hat sich geändert. Bitte versuche es erneut.');
+    assertWeek(state,m);
     if (requestedThisWeek(state, form.cityId, form.hallId, m))
       throw new Error('Für diese Halle wurde in dieser Spielwoche bereits ein Angebot eingeholt. Nächster Versuch ab der nächsten Spielwoche.');
     if (!['fixed', 'bundle'].includes(form.mode)) throw new Error('Bitte eine Vertragsart auswählen.');
@@ -124,6 +174,7 @@
       count = Number(form.count);
       if (!Number.isSafeInteger(count) || count < 2 || count > c.maxBundle) throw new Error(`Bitte 2 bis ${c.maxBundle} Nutzungen wählen.`);
     }
+    const dateTerms = terms.slice();
     const base = K.rules.show.HALLS[form.hallId].rent.base;
     let price = CENT(base * (1 + (rng() * 2 - 1) * c.swing / 100));
     if (chance(c.conditionChance)) {
@@ -135,19 +186,41 @@
       }
     }
     const offer = { id: crypto.randomUUID(), mode: form.mode, venue: loc.venue, hallName: loc.hall.label, date, showKey, count,
-      price, terms, counter: null, requestWeek: requestWeek(m) };
+      price, terms, dateTerms, counter: null, rolls: rollsFor(m), requestWeek: requestWeek(m) };
     rememberRequest(state, offer, m);
+    saveOffer(state,offer);
     return offer;
   }
-  function counter(offer, rawPrice) {
-    const c = conf(), price = CENT(Number(rawPrice));
-    if (offer.counter) throw new Error('Dieses Angebot wurde bereits nachverhandelt.');
-    if (!Number.isFinite(price) || price < 0 || price >= offer.price || price < CENT(offer.price * (1 - c.counterMax / 100)))
+  function negotiate(offer, fields, m) {
+    const c=conf();
+    if (!activeOffer(offer) || offer.answer || offer.counter) throw new Error('Dieses Angebot wurde bereits nachverhandelt oder abgeschlossen.');
+    const raw=String(fields.price ?? '').trim(), price=raw ? CENT(Number(raw)) : null;
+    if (raw && (!Number.isFinite(price) || price <= 0 || price >= offer.price || price < CENT(offer.price * (1 - c.counterMax / 100))))
       throw new Error(`Das Gegenangebot muss unter der angebotenen Miete liegen, höchstens ${c.counterMax} % darunter.`);
-    const agreed = chance(c.counterChance);
-    return { ...offer, counter: { price, agreed }, price: agreed ? price : offer.price };
+    const rolls=offer.rolls || rollsFor(m);
+    const picks=rolls.filter(r=>(fields.picks || []).includes(r.name)).map(r=>r.name);
+    const proposal=String(fields.proposal || '').trim();
+    const d={person:offer.hallName,price:offer.price,rolls,picks,proposal,counterPrice:price};
+    const result=K.rules.contract.negotiate(d).answer;
+    // Wrestler's midpoint is rounded to €10; never round beyond the offer or accepted counter.
+    const agreedPrice=result.price === null ? offer.price : CENT(Math.min(offer.price, Math.max(price ?? 0,result.price)));
+    const texts={
+      abbruch:'Die Hallenleitung bricht die Verhandlung ab. Das Angebot ist vom Tisch.',
+      nein:'Die Hallenleitung lehnt ab. Das ursprüngliche Angebot bleibt bestehen.',
+      einig:'Die Hallenleitung ist einverstanden.',
+      mitte:'Die Hallenleitung macht ein letztes Gegenangebot.',
+    };
+    const accepted=['einig','mitte'].includes(result.outcome);
+    const dateTerms=offer.dateTerms || (offer.terms || []).filter(t=>/Ersatztermin:|^Angefragt:/.test(t));
+    const terms=accepted && proposal ? [...offer.terms, 'Vereinbart: '+proposal] : offer.terms;
+    const answer={...result,price:result.price===null?null:agreedPrice,text:texts[result.outcome],placeholder:true};
+    return {...offer,rolls,picks,proposal,counterPrice:price,initialPrice:offer.price,initialTerms:offer.terms,dateTerms,terms,
+      price:agreedPrice,answer};
   }
   function sign(state, offer, m) {
+    assertWeek(state,m);
+    if (!activeOffer(offer) || pending(offer) || offer.requestWeek && offer.requestWeek !== requestWeek(m))
+      throw new Error('Dieses Angebot ist nicht mehr verfügbar.');
     if (!resolve(state, offer.venue)) throw new Error('Dieser Veranstaltungsort ist nicht mehr verfügbar.');
     const r = writable(state);
     if (r.deals[offer.id]) throw new Error('Dieser Mietvertrag ist schon abgeschlossen.');
@@ -159,9 +232,9 @@
         throw new Error('Für diese Halle und Show gibt es bereits eine Zusage.');
     }
     rememberRequest(state, offer, m);
-    r.deals[offer.id] = { ...offer, signed: Date.now() };
+    r.deals[offer.id] = { ...offer, ...(offer.answer ? {answer:{...offer.answer,pending:null}} : {}), signed: Date.now() };
     return r.deals[offer.id];
   }
   K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, findVenue, possible, claimOf,
-    settlement, assign, consume, quote, counter, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest };
+    settlement, assign, consume, quote, negotiate, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest, requestWeek, requestKey, keyOf, offerOf, legacyCurrent, migrateLegacy, saveOffer, assertWeek, activeOffer, pending, claimAnswer, finishAnswer };
 })(window.KHW);

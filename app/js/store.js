@@ -86,7 +86,7 @@ window.KHW = window.KHW || {};
       save();
     },
     get dirty() {
-      return Object.keys(state.venueRentals?.deals || {}).length > 0 || state.contracts.length > 0 || state.bookings.length > 0 || state.extras.length > 0 || state.added.length > 0 || !!state.groups || !!state.stories || (state.inbox || []).length > 0 || Object.keys(state.renames || {}).length > 0 ||
+      return Object.keys(state.venueRentals?.deals || {}).length > 0 || Object.keys(state.venueRentals?.offers || {}).length > 0 || Object.keys(state.venueRentals?.requests || {}).length > 0 || state.contracts.length > 0 || state.bookings.length > 0 || state.extras.length > 0 || state.added.length > 0 || !!state.groups || !!state.stories || (state.inbox || []).length > 0 || Object.keys(state.renames || {}).length > 0 ||
         ['wrestlers', 'drafts', 'offers', 'shows', 'game', 'titles', 'series', 'staff', 'storage'].some(k => Object.keys(state[k] || {}).length > 0);
     },
 

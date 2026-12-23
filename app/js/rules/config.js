@@ -61,7 +61,7 @@ window.KHW = window.KHW || {};
     },
 
     /* Hallenmiete: feste Spielregeln; positive / negative Texte liegen im IDB. */
-    venueRental: { swing: 5, maxBundle: 10, delayChance: 20, conditionChance: 65, tradeDiscount: 5, counterMax: 10, counterChance: 70 },
+    venueRental: { swing: 5, maxBundle: 10, delayChance: 20, conditionChance: 65, tradeDiscount: 5, counterMax: 10 },
 
     /* Finanzen */
     finance: {

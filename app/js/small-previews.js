@@ -28,12 +28,12 @@
 
   function rentalEstimate(c, base, count) {
     if (!nonnegative(base) || !Number.isSafeInteger(count) || count < 1 || count > c.maxBundle ||
-        ![c.swing, c.conditionChance, c.tradeDiscount, c.counterMax, c.counterChance].every(percent)) return null;
-    // Exactly the cent rounding at each stage of quote() and counter().
+        ![c.swing, c.conditionChance, c.tradeDiscount, c.counterMax].every(percent)) return null;
+    // Exactly the cent rounding at each stage of quote() and negotiate().
     const lo = cent(base * (1 - c.swing / 100)), hi = cent(base * (1 + c.swing / 100));
     const conditionLo = cent(lo * (1 - c.tradeDiscount / 100)), conditionHi = cent(hi * (1 - c.tradeDiscount / 100));
     const afterCondition = c.conditionChance > 0 ? conditionLo : lo;
-    const best = c.counterChance > 0 ? cent(afterCondition * (1 - c.counterMax / 100)) : afterCondition;
+    const best = cent(afterCondition * (1 - Math.min(35,c.counterMax) / 100));
     return { lo, hi, conditionLo, conditionHi, best, totalLo: cent(best * count), totalHi: cent(hi * count) };
   }
 
@@ -73,7 +73,7 @@
       `<div class="grid g-2 tight">${select('rent', 'Nutzungen im Beispiel', count, Array.from({length: max}, (_, i) => [i+1, i === 0 ? '1 · Einzeltermin' : (i+1) + ' · flexibles Paket']))}</div>
       <p class="hint">Beim Unterschreiben: <b>0 €</b>. Jede Nutzung wird erst beim Showabrechnen mit vereinbartem Preis bezahlt; der dort gewählte Mitarbeiterrabatt ist hier noch nicht eingerechnet. Ein Paket hat keinen eigenen Mengenrabatt.</p>
       <div class="table-wrap"><table class="table rw-table"><thead><tr><th>Hallentyp</th><th>Grundmiete</th><th>Erstangebot<br><small>je Show, vor Auflagen</small></th><th>Mit negativer Bedingung<br><small>je Show</small></th><th>Möglicher Bestpreis<br><small>je Show</small></th><th>${count === 1 ? 'Einzeltermin' : count + ' Nutzungen'}<br><small>gesamter Mietrahmen</small></th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="hint">Bestpreis nur bei günstigstem Zufallsangebot und, sofern möglich, negativer IDB-Bedingung (−${num(c.tradeDiscount)} %) sowie angenommenem maximalem Gegenangebot (−${num(c.counterMax)} %). Die Chance auf eine negative Bedingung beträgt höchstens ${num(c.conditionChance / 2)} % bei gefüllter Liste; die Annahmechance für ein Gegenangebot liegt bei ${num(c.counterChance)} %. Kein garantiertes Angebot, keine Änderung bestehender Verträge.</p>`);
+      <p class="hint">Bestpreis nur bei günstigstem Zufallsangebot und, sofern möglich, negativer IDB-Bedingung (−${num(c.tradeDiscount)} %) sowie angenommenem maximalem Gegenangebot (bis −${num(Math.min(35,c.counterMax))} % bei passenden Fertigkeitswürfen). Die Chance auf eine negative Bedingung beträgt höchstens ${num(c.conditionChance / 2)} % bei gefüllter Liste. Je nach Würfen kann die Verhandlung auch scheitern oder abgebrochen werden. Kein garantiertes Angebot, keine Änderung bestehender Verträge.</p>`);
   };
   P.storyEstimate = storyEstimate;
   P.rentalEstimate = rentalEstimate;
