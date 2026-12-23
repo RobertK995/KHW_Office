@@ -122,7 +122,7 @@ window.KHW = window.KHW || {};
       ${pct('counterMax', 'Maximaler Preisnachlass im Gegenangebot', 'Bezugswert ist der angebotene Preis pro Show.')}
       ${pct('counterChance', 'Chance auf Annahme des Gegenangebots', 'Ein Versuch je Angebot. Bei Absage bleibt das ursprüngliche Angebot gültig.')}
       <p class="hint">Die Miete wird erst beim Showabrechnen fällig. Dort bleibt der Mitarbeiterrabatt wählbar.</p>
-      <a class="btn tonal sm" href="#idbmap" data-set="idbMapCategory" data-value="Hallenmiete">IDB-Listen zuordnen</a></div></section>`;
+      <a class="btn tonal sm" href="#idbmap" data-set="idbMapCategory" data-value="Hallenmiete">IDB-Listen zuordnen</a></div></section>${K.rulePreview.rent()}`;
   }
 
   /* ───────────── Finanzen ───────────── */
@@ -149,7 +149,7 @@ window.KHW = window.KHW || {};
       <p class="hint">Vor Ort = Anteil × verkaufte Tickets der Preisklasse × Stückpreis. „Selten“: online meist nichts, sonst das 2- bis 3-Fache. Dazu kommt der Stufenbonus.</p>`;
     return `<div class="grid g-2"><section class="card rw-card">${head(S, 'Preise und Extras', 'payments')}<div class="card-b rw-rows">${general}</div></section>
       <section class="card rw-card"><header class="card-h"><h3>${icon('live_tv')}Streaming und Personal</h3></header><div class="card-b rw-rows">${stream}</div></section></div>
-      <section class="card rw-card"><header class="card-h"><h3>${icon('checkroom')}Merchandising</h3></header><div class="card-b">${merch}</div></section>`;
+      <section class="card rw-card"><header class="card-h"><h3>${icon('checkroom')}Merchandising</h3></header><div class="card-b">${merch}</div></section>${K.rulePreview.finance()}`;
   }
 
   /* ───────────── Store ───────────── */
@@ -295,7 +295,7 @@ window.KHW = window.KHW || {};
       row('Bonus je Main-Event-Beteiligtem', `${num(S, ['meBonus'], c.meBonus, { step: 1, min: 0 })}<span class="unit">Sterne</span>`),
     ].join('');
     return `<section class="card rw-card">${head(S, 'Belohnung beim Abschluss', 'emoji_events')}<div class="card-b rw-rows">${rows}</div></section>
-      <p class="hint">Wie StoryBelohnung in der Tabelle: Wochen = wie lange die Storyline aktiv war (ab „seit …“ bis zum Abschluss). Eine 0 unter den Faktoren heißt: Es kann auch nichts geben.</p>`;
+      <p class="hint">Wie StoryBelohnung in der Tabelle: Wochen = wie lange die Storyline aktiv war (ab „seit …“ bis zum Abschluss). Eine 0 unter den Faktoren heißt: Es kann auch nichts geben.</p>${K.rulePreview.story()}`;
   }
 
   /* ───────────── Postfach (News, Mails, Termine) ───────────── */
@@ -380,7 +380,7 @@ window.KHW = window.KHW || {};
       ${row('Erfolg per Mail', chance('success', 100 - c.surprise))}
       ${row('Überraschungsmail', chance('surprise', 100 - c.success))}
       ${row('Direkte Absage', `<b>${100 - c.success - c.surprise} %</b>`, 'Rest bis 100 %. Der letzte unversuchte Kontakt ist garantiert erfolgreich, wenn das Gebiet noch gesperrt ist.')}
-    </div></section>${mapEditor}`;
+    </div></section>${K.rulePreview.map()}${mapEditor}`;
   }
 
   const RENDER = { contract, halls, venueRental, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
