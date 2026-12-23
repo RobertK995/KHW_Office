@@ -1,0 +1,6 @@
+/* Vorschau mit Platz für die Checkliste. */
+.modal:has([data-mf="storyAssistantSteps"]) {
+  width: min(660px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}

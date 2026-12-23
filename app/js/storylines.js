@@ -55,6 +55,7 @@ window.KHW = window.KHW || {};
     const when = s.status === 'planned' ? 'Idee' : s.status === 'active' ? (s.startText ? `seit ${s.startText} · ${s.weeks} ${s.weeks === 1 ? 'Woche' : 'Wochen'}` : 'ohne Startwoche (Admin: bearbeiten)')
       : `${s.startText}${s.end !== null ? ' – ' + K.weekText(s.end, m.curYear) : ''} · ${s.weeks || 0} Wochen`;
     const acts = [];
+    if (s.status !== 'done') acts.push(`<button class="btn icon" data-story="assist" data-id="${esc(s.id)}" title="KI-Assistent" aria-label="KI-Assistent für ${esc(s.title)}">${icon('auto_awesome')}</button>`);
     if (s.status === 'planned') acts.push(`<button class="btn primary sm" data-story="start" data-id="${esc(s.id)}">${icon('play_arrow')}Starten</button>`);
     if (s.status === 'active' && total && done === total) acts.push(`<button class="btn primary sm" data-story="complete" data-id="${esc(s.id)}">${icon('emoji_events')}Abschließen</button>`);
     if (s.status === 'done' && admin()) acts.push(`<button class="btn tonal sm" data-story="reopen" data-id="${esc(s.id)}" title="Admin">${icon('undo')}Wieder öffnen</button>`);
@@ -78,7 +79,7 @@ window.KHW = window.KHW || {};
       const shows = K.khwShows();
       const bar = `<div class="toolbar wrap"><div class="seg">${TABS.map(([id, label, ic]) => `<button class="${id === tab ? 'on' : ''}" data-set="storyTab" data-value="${id}">${icon(ic)}${label} · ${m.storylines.filter(s => s.status === id).length}</button>`).join('')}</div>
         <select class="field" data-set="storyShow"><option value="">Alle Shows</option>${shows.map(s => `<option value="${esc(s)}" ${s === f ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-        <span class="grow"></span><button class="btn tonal" data-story="new">${icon('add')}Storyline anlegen</button></div>`;
+        <span class="grow"></span><button class="btn tonal" data-story="assist">${icon('auto_awesome')}KI-Assistent</button><button class="btn tonal" data-story="new">${icon('add')}Storyline anlegen</button></div>`;
       const hint = tab === 'active' ? 'Punkte durch Klick abhaken. Sind alle erfüllt, wird die Storyline abgeschlossen und die Belohnung ausgezahlt (je länger aktiv, desto mehr).'
         : tab === 'planned' ? 'Ideen für später. „Starten“ macht sie ab dieser Woche aktiv.' : 'Abgeschlossene Storylines mit ihrer Belohnung.';
       return `${bar}<p class="hint">${hint}${admin() ? ` <span class="admin-note">${icon('shield_person')} Admin: alles bearbeitbar, Punkte in jedem Stand abhaken, Startwoche ändern, vergangene wieder öffnen.</span>` : ''}</p>
@@ -135,6 +136,7 @@ window.KHW = window.KHW || {};
     const b = e.target.closest('[data-story]');
     if (!b || !K.model) return;
     const m = K.model, id = b.dataset.id, s = m.storylines.find(x => x.id === id), act = b.dataset.story;
+    if (act === 'assist') { K.storyAssistant.open(s); return; }
     if (act === 'new') { dialog(null).then(v => { if (v) save(null, v); }); return; }
     if (!s) return;
     if (act === 'edit') dialog(s).then(v => { if (v) save(s, v); });
