@@ -55,8 +55,8 @@ window.KHW = window.KHW || {};
         '<div class="kp-off">'+logo('Lucky7','kp-lucky')+'<h2>Aktuell nicht auf Sendung</h2><p>Der Stream ist verfügbar, sobald Lucky7 als nächste Show ansteht.</p></div>')+'</div>');
   }
   K.views[VIEW]={title:'KHW+',icon:'add',render};
-  const group=K.NAV.find(x=>x[1].includes('stories'));
-  if(group&&!group[1].includes(VIEW))group[1].splice(group[1].indexOf('stories')+1,0,VIEW);
+  const group=K.NAV.find(x=>x[1].includes('notes'));
+  if(group&&!group[1].includes(VIEW))group[1].splice(group[1].indexOf('notes'),0,VIEW);
 
   // Eine Startmarke im bestehenden authentifizierten gemeinsamen Spielstand.
   // Nur eine separate Zeile, keine Buchung, kein Spieltag und keine Änderung der Card.

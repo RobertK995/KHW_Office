@@ -196,3 +196,26 @@ test('old shared offer migrates without reroll; already negotiated legacy stays 
   assert.throws(()=>R.negotiate(saved,{price:'50000',picks:[]},m),/bereits nachverhandelt/);
   assert.equal(R.sign(state,saved,m).price,54321);
 });
+
+test('correct typo in existing concession entries without changing IDs or other text', () => {
+  const {K,m}=fixture();
+  const seedCtx=vm.createContext({window:{KHW:K}});
+  vm.runInContext(fs.readFileSync(__dirname+'/../app/js/seed/idb-vertrag.js','utf8'),seedCtx);
+  const initial=K.IDB_SEEDS.find(s=>s.key==='vertrag-v1').lists.find(l=>l.name==='Vertrag: Zugeständnisse');
+  assert.equal(initial.entries.filter(e=>e.text==='keine Besonderheiten').length,5);
+  const db={links:{'contract.concessions':[2]},lists:[
+    {id:1,name:'Vertrag: Zugeständnisse',entries:[{id:11,text:'kiene Besonderheiten'},{id:12,text:'anderer Text'}]},
+    {id:2,name:'Eigene Liste',entries:[{id:21,text:'kiene Besonderheiten',todo:true}]},
+    {id:3,name:'Unbeteiligte Liste',entries:[{id:31,text:'kiene Besonderheiten'}]}
+  ]};
+  const patch=K.IDB_SEEDS.find(s=>s.key==='vertrag-v5-zugestaendnisse-typo').patch;
+  patch(db);patch(db);
+  assert.deepEqual(db.lists.map(l=>l.entries.map(e=>[e.id,e.text])),[[[11,'keine Besonderheiten'],[12,'anderer Text']],[[21,'keine Besonderheiten']],[[31,'kiene Besonderheiten']]]);
+  assert.equal(db.lists[1].entries[0].todo,true);
+  const C=K.rules.contract;
+  const w={name:'Rob Test',status:'Newcomer'};
+  const d=C.draft(w.name,3,'Lucky7');
+  const o=C.requestOffer(d,w,slot=>slot==='contract.concessions'?{id:1,text:'kiene Besonderheiten'}:null,[],C.week(m));
+  assert.equal(o.alt.concession,'keine Besonderheiten');
+  assert.equal(C.correctConcession('Rob bietet kiene Besonderheiten'),'Rob bietet keine Besonderheiten');
+});

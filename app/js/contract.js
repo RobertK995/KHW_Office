@@ -56,7 +56,7 @@ window.KHW = window.KHW || {};
     const used = (a.results || []).map(r => `${r.name} (${r.result})`).join(', ');
     const user = [`Vertragsverhandlung mit ${name}: ${who}.`,
       `Angebot 1: ${e(d.price)} für ${dur} bei ${d.show}${(d.demands || []).length ? `; ${er} fordert ${d.demands.join('; ')}` : ''}.`,
-      d.alt ? `Angebot 2: ${e(d.alt.price)}, dafür bietet ${er} ${d.alt.concession}.` : '',
+      d.alt ? `Angebot 2: ${e(d.alt.price)}, dafür bietet ${er} ${C().correctConcession(d.alt.concession)}.` : '',
       d.proposal ? `Knight & Hustler schlagen vor: „${d.proposal.trim()}“.` : '',
       d.counterPrice ? `Ihr Gegenangebot beim Gehalt: ${e(d.counterPrice)}.` : '',
       used ? `Eingesetzt: ${used}.` : '',
@@ -163,7 +163,7 @@ window.KHW = window.KHW || {};
       const demands = d.demands && d.demands.length ? d.demands.map(esc).join('<br>') : 'keine';
       s3 = (done ? `<div class="notice ok">${u.icon('task_alt')}<div><b>Vertrag abgeschlossen.</b><span>Steht unten unter „Abgeschlossene Verträge“.</span></div></div>` : '')
         + offerBlock(1, '', d.price, 'Forderung', demands, act('main'), doneNote('main'))
-        + (d.alt ? offerBlock(2, 'Alternative', d.alt.price, 'Zugeständnis', `${esc(d.person)} bietet ${esc(d.alt.concession)}`, act('alt'), doneNote('alt')) : '')
+        + (d.alt ? offerBlock(2, 'Alternative', d.alt.price, 'Zugeständnis', `${esc(d.person)} bietet ${esc(C().correctConcession(d.alt.concession))}`, act('alt'), doneNote('alt')) : '')
         + (d.neg && !waiting(d) ? offerBlock(3, 'Aus der Verhandlung', d.neg.price, 'Bedingungen', d.neg.terms.map(esc).join('<br>') || 'keine', act('neg'),
           doneNote('neg') || (d.answer && d.answer.placeholder ? `<span class="chip outline" title="Die KI hat nicht geantwortet – Bedingungen nach Regel">${u.icon('rule')}ohne KI</span>` : '')) : '');
     }
@@ -198,14 +198,14 @@ window.KHW = window.KHW || {};
     // Archiv
     const done = K.store.state.contracts.slice().reverse();
     const archive = done.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Wrestler</th><th>Show</th><th>Laufzeit</th><th class="num">Gehalt</th><th>Bedingungen</th><th class="num">Ab Spielwoche</th></tr></thead><tbody>${done.map(c =>
-      `<tr><td>${u.wl(c.person)}</td><td>${u.showChip(c.show)}</td><td>${esc(durLabel(c.duration))}${c.endMonth ? `<br><small>${c.extended ? 'verlängert ' : ''}bis ${esc(c.endMonth)}</small>` : c.duration === 'Einmalig' ? '<br><small>bis zum ersten Auftritt</small>' : ''}</td><td class="num">${eur(c.price)}</td><td>${c.terms.map(esc).join('<br>') || '<span class="muted">keine</span>'}</td><td class="num">${esc(archiveWeek(m, c.signedAt))}</td></tr>`).join('')}</tbody></table></div>`
+      `<tr><td>${u.wl(c.person)}</td><td>${u.showChip(c.show)}</td><td>${esc(durLabel(c.duration))}${c.endMonth ? `<br><small>${c.extended ? 'verlängert ' : ''}bis ${esc(c.endMonth)}</small>` : c.duration === 'Einmalig' ? '<br><small>bis zum ersten Auftritt</small>' : ''}</td><td class="num">${eur(c.price)}</td><td>${c.terms.map(t => esc(C().correctConcession(t))).join('<br>') || '<span class="muted">keine</span>'}</td><td class="num">${esc(archiveWeek(m, c.signedAt))}</td></tr>`).join('')}</tbody></table></div>`
       : u.empty('Noch kein Vertrag abgeschlossen.');
 
     return `<div class="contract-layout">
       <section class="card form-card">
         <header class="card-h"><h3>Vertragsdetails</h3></header>
         ${step('01', 'Mitarbeiter', s1)}
-        ${step('02', 'Angebot', s2)}
+        ${step('02', 'Angebot für', s2)}
         ${step('03', 'Bedingungen', s3)}
       </section>
       <div class="contract-side">

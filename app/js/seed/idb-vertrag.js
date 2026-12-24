@@ -176,11 +176,11 @@ window.KHW = window.KHW || {};
     'einen einmaligen kostenlosen Comeback Auftirtt von {wrestler:besonderheit=EX KHW}',
     'kostenlosen Einsatz von großen Verbrauchsgegenständen (Leitern und Tische), bei {zahl:von=2;bis=6} Shows',
     'kostenlosen Einsatz von  kleinen Verbrauchsgegenständen (Sticks und Stühle), bei {zahl:von=5;bis=10} Shows',
-    'kiene Besonderheiten',
-    'kiene Besonderheiten',
-    'kiene Besonderheiten',
-    'kiene Besonderheiten',
-    'kiene Besonderheiten',
+    'keine Besonderheiten',
+    'keine Besonderheiten',
+    'keine Besonderheiten',
+    'keine Besonderheiten',
+    'keine Besonderheiten',
   ];
 
   const asEntry = x => typeof x === 'string' ? { text: x } : x;
@@ -208,6 +208,15 @@ window.KHW = window.KHW || {};
         if (!/\{liga:feld=internetwert/.test(e.text)) return;
         e.text = e.text.replace(/\{liga:feld=internetwert;mal=(\d+)\}/g, '{zahl:von=1;bis=10;mal=$1}');
         e.todo = false; e.formula = '';
+      }));
+    },
+  }, {
+    // Nur den bekannten Tippfehler korrigieren; Eintrags-IDs, Anzahl, Zuordnung und Gewichtung bleiben gleich.
+    key: 'vertrag-v5-zugestaendnisse-typo',
+    patch(db) {
+      const assigned = new Set(db.links?.['contract.concessions'] || []);
+      db.lists.filter(l => l.name === 'Vertrag: Zugeständnisse' || assigned.has(l.id)).forEach(l => l.entries.forEach(e => {
+        if (e.text === 'kiene Besonderheiten') e.text = 'keine Besonderheiten';
       }));
     },
   }]);

@@ -24,6 +24,10 @@
   const select = (name, label, values, active) => `<label class="ro"><span>${esc(label)}</span><select class="field" data-vrent-field="${name}" ${values.length ? '' : 'disabled'}>
     <option value="" disabled hidden ${values.some(([id]) => String(id) === String(active)) ? '' : 'selected'}>Bitte wählen</option>${values.map(([id,text]) => `<option value="${esc(id)}" ${String(id) === String(active) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
   const terms = d => d.terms.length ? d.terms.map(esc).join('<br>') : '<span class="muted">Keine zusätzlichen Bedingungen</span>';
+  const ro = (label,html) => `<label class="ro"><span>${esc(label)}</span><div class="ro-box">${html}</div></label>`;
+  const offerDetails = (d,actions='') => `<div class="offer"><div class="offer-h"><small class="sub">Angebot</small>${d.accepted?'<span class="chip accent">angenommen</span>':''}</div>
+    <div class="form-row one-two">${ro('Preis pro Show',`<b>${eur(d.price)}</b>`)}${ro('Bedingungen',d.terms.length?terms(d):'Die Hallenleitung verlangt keine Besonderheiten.')}</div>
+    <p class="hint">Keine Vorauszahlung. Der Mitarbeiterrabatt kommt erst bei der Showabrechnung dazu.</p>${actions}</div>`;
   const fullDate = d => d ? [R().weekLabel(d), K.WEEKDAYS[d.dow], d.year ? `Jahr ${d.year}` : ''].filter(Boolean).join(' · ') : '–';
   const context = d => d.mode === 'fixed' ? fullDate(d.date) : `${d.count} Shows ohne feste Termine`;
   let busy = false;
@@ -62,7 +66,7 @@
           ${select('hallId', 'Veranstaltungsort', hallOpts, f.hallId)}</div>`;
     const lockedHint = `<p class="hint">Für diese Halle wurde in dieser Spielwoche (${esc(K.rules.contract.weekLabel(m))}) bereits ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.</p>`;
     const unavailable=d && !active && !d.accepted;
-    const offer = d ? `<p><b>${esc(context(d))}</b><br>${waiting ? 'Die Hallenleitung überlegt …' : unavailable ? 'Kein Angebot mehr verfügbar' : '<b>'+eur(d.price)+' pro Show</b>'}<br><span class="muted">Keine Vorauszahlung. Der Mitarbeiterrabatt kommt erst bei der Showabrechnung dazu.</span></p>${lockedHint}`
+    const offer = d ? `<div class="form-row two">${ro('Mietvertrag',d.mode==='fixed'?'Einzeltermin':'Flexibles Paket')}${ro(d.mode==='fixed'?'Showtermin':'Nutzungen',esc(context(d)))}</div>${lockedHint}`
       : `<div class="form-row">${select('mode', 'Mietvertrag', [['fixed','Einzeltermin'], ['bundle','Flexibles Paket']], f.mode)}
         ${f.mode === 'fixed' ? select('showKey', 'Showtermin', shows, f.showKey)
           : `<label class="ro"><span>Nutzungen</span><input type="number" min="2" max="${config.maxBundle}" step="1" class="field" data-vrent-field="count" value="${esc(f.count)}"></label>`}</div>
@@ -70,9 +74,9 @@
         ${asked ? lockedHint : '<p class="hint">Pro Veranstaltungsort gibt es ein Angebot je Spielwoche.</p>'}`;
     const actions = !d ? U().empty('Die Bedingungen erscheinen mit dem Angebot.')
       : waiting ? '<p class="hint">Die Antwort wird gerade geschrieben.</p>'
-      : d.accepted ? `<div class="notice ok">${icon('task_alt')}<div><b>Mietvertrag abgeschlossen.</b><span>Steht unten im Archiv.</span></div></div><p>${terms(d)}</p>`
+      : d.accepted ? `<div class="notice ok">${icon('task_alt')}<div><b>Mietvertrag abgeschlossen.</b><span>Steht unten im Archiv.</span></div></div>${offerDetails(d)}`
       : d.discarded || d.answer?.outcome==='abbruch' ? `<div class="notice">${icon('event_busy')}<div><b>${d.discarded?'Angebot verworfen.':'Verhandlung abgebrochen.'}</b><span>Ein neues Angebot gibt es ab der nächsten Spielwoche.</span></div></div>`
-      : `<p>${terms(d)}</p><div class="actions">${btn('Mietvertrag abschließen','accept','primary',busy)}${btn('Angebot verwerfen','discard','text',busy)}</div>`;
+      : offerDetails(d,`<div class="actions">${btn('Mietvertrag abschließen','accept','primary',busy)}${btn('Angebot verwerfen','discard','text',busy)}</div>`);
     const form=d && edit(d);
     const results=new Map((d?.answer?.results || []).map(r=>[r.name,r.result]));
     const checks=d && `<ul class="checks ${!d.answer && form.open ? 'live' : ''}">${(d.rolls || m.contract.skills).map(r=>{
@@ -93,7 +97,7 @@
       : `<p class="hint">Einmal nachverhandeln: Fertigkeitswürfe bestimmen Preis und Ausgang. Bei einem Abbruch entfällt das Angebot.</p>${btn('Nachverhandeln','open-neg','tonal',busy)}`;
     return `<p class="hint">Nur freigeschaltete Hallen. Das HK Casino bleibt in Köln ohne Vertrag zum Festpreis verfügbar.</p>
       <div class="contract-layout"><section class="card form-card"><header class="card-h"><h3>Mietdetails</h3></header>
-        ${step('01','Land, Stadt und Veranstaltungsort',setup)}${step('02','Angebot',offer)}${step('03','Bedingungen',actions)}</section>
+        ${step('01','Land, Stadt und Veranstaltungsort',setup)}${step('02','Angebot für',offer)}${step('03','Bedingungen',actions)}</section>
       <div class="contract-side"><section class="card"><header class="card-h"><h3>Mietübersicht</h3></header><div class="card-b">
         <dl class="summary"><dt>Veranstaltungsort</dt><dd>${d ? esc(d.venue.stadt + ' · ' + d.hallName) : '–'}</dd>
         <dt>Vertrag</dt><dd>${d ? esc(context(d)) : '–'}</dd><dt>Preis pro Show</dt><dd>${d && !waiting && !unavailable ? eur(d.price) : '–'}</dd>

@@ -21,6 +21,7 @@ window.KHW = window.KHW || {};
       return [...(c.once ? ['Einmalig'] : []), ...Array.from({ length: Math.max(1, c.maxMonths || 12) }, (_, i) => i + 1)];
     },
     SHOWS: ['TryOut', 'Lucky7'],
+    correctConcession(text) { return String(text ?? '').replace(/\bkiene Besonderheiten\b/g, 'keine Besonderheiten'); },
 
     /** Neuer, leerer Entwurf. */
     draft(person, duration, show) {
@@ -76,7 +77,7 @@ window.KHW = window.KHW || {};
         if (x) { picked.push(x.id); out.demands.push(x.text); }
       }
       const conc = draw('contract.concessions', ctx, []);
-      out.alt = { price: altPrice, concession: conc ? conc.text : 'keine Besonderheiten' };
+      out.alt = { price: altPrice, concession: conc ? this.correctConcession(conc.text) : 'keine Besonderheiten' };
       out.demandText = '';
       return out;
     },
@@ -136,7 +137,7 @@ window.KHW = window.KHW || {};
     accept(d, which, m) {
       const price = which === 'alt' ? d.alt.price : which === 'neg' ? d.neg.price : d.price;
       const once = d.duration === 'Einmalig';
-      const terms = which === 'alt' ? [`${d.person} bietet ${d.alt.concession}`]
+      const terms = which === 'alt' ? [`${d.person} bietet ${this.correctConcession(d.alt.concession)}`]
         : which === 'neg' ? d.neg.terms.slice()
         : (d.demands || []).map(x => `${d.person} fordert ${x}`);
       const w = m.byName.get(d.person);
