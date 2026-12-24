@@ -59,8 +59,9 @@ test('fixed agreements follow only the accepted date and show, including alterna
   assert.equal(R.possible(state,a,venue).length,0);
   assert.equal(R.possible(state,c,venue).length,0);
   assert.equal(R.possible(state,{...b,date:c.date},venue).length,0);
-  R.assign(state,b,venue);
   assert.equal(R.settlement(state,b).id,quote.id);
+  assert.equal(R.claimOf(state,a.key),undefined);
+  assert.equal(R.usage(state,quote).reserved,1);
 });
 
 test('contract rent is stable and employee discount applies once in billing; missing venue never falls back', () => {
@@ -218,4 +219,54 @@ test('correct typo in existing concession entries without changing IDs or other 
   const o=C.requestOffer(d,w,slot=>slot==='contract.concessions'?{id:1,text:'kiene Besonderheiten'}:null,[],C.week(m));
   assert.equal(o.alt.concession,'keine Besonderheiten');
   assert.equal(C.correctConcession('Rob bietet kiene Besonderheiten'),'Rob bietet keine Besonderheiten');
+});
+
+test('signing a fixed rental updates only its accepted card, including a previously untouched show', () => {
+  const {R,state,a,b,m,venue,home}=fixture();
+  delete state.shows[b.key];
+  const before=JSON.stringify(state.shows[a.key]);
+  const offer=R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:venue.halle,showKey:b.key},m);
+  assert.equal(state.shows[b.key],undefined);
+  const deal=R.sign(state,offer,m);
+  assert.equal(JSON.stringify(state.shows[b.key]),JSON.stringify({venue}));
+  assert.equal(JSON.stringify(state.shows[a.key]),before);
+  assert.equal(R.settlement(state,{...b,venue:state.shows[b.key].venue}).id,deal.id);
+  assert.equal(R.usage(state,deal).free,0);
+  assert.equal(state.bookings.length,0);
+  R.assign(state,b,home);
+  assert.equal(R.claimOf(state,b.key),undefined);
+  assert.equal(R.usage(state,deal).free,1);
+  R.assign(state,b,venue,deal.id);
+  assert.equal(R.settlement(state,b).id,deal.id);
+});
+
+test('fixed rental replaces previous package reservation but preserves matches, notes and name', () => {
+  const {K,R,state,a,b,m,venue}=fixture();
+  const offer=R.quote(state,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:2},m);
+  const bundle=R.sign(state,offer,m);
+  R.assign(state,b,venue);
+  const matches=[{type:'Single',winner:'Test',notes:'Keep'}];
+  Object.assign(state.shows[b.key],{matches,name:'Original show',info:'Keep me',order:2});
+  const other=Object.keys(K.rules.show.HALLS).find(id=>id!==venue.halle&&id!==R.CASINO);
+  const deal=R.sign(state,R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:other,showKey:b.key},m),m);
+  assert.equal(state.shows[b.key].venue.halle,other);
+  assert.equal(state.shows[b.key].matches,matches);
+  assert.equal(state.shows[b.key].name,'Original show');
+  assert.equal(state.shows[b.key].info,'Keep me');
+  assert.equal(state.shows[b.key].order,2);
+  assert.equal(R.usage(state,bundle).free,2);
+  assert.equal(R.claimOf(state,b.key).dealId,deal.id);
+  assert.equal(R.usage(state,deal).reserved,1);
+});
+
+test('deleted or already settled show cannot be changed by signing old rental offer', () => {
+  const {R,state,a,m,venue}=fixture();
+  const quote=R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:venue.halle,showKey:a.key},m);
+  for(const flag of ['ended','deleted']) {
+    state.shows[a.key][flag]=true;
+    assert.throws(()=>R.sign(state,quote,m),/Showtermin hat sich geändert/);
+    delete state.shows[a.key][flag];
+  }
+  assert.equal(R.dealsOf(state).length,0);
+  assert.equal(R.claimOf(state,a.key),undefined);
 });

@@ -237,15 +237,23 @@
     if (!resolve(state, offer.venue)) throw new Error('Dieser Veranstaltungsort ist nicht mehr verfügbar.');
     const r = writable(state);
     if (r.deals[offer.id]) throw new Error('Dieser Mietvertrag ist schon abgeschlossen.');
+    let show;
     if (offer.mode === 'fixed') {
-      const show = m.shows.find(s => String(s.key) === offer.showKey);
-      if (!show || show.ended || state.shows[offer.showKey]?.ended || dateId(show.date) !== dateId(offer.date))
+      show = m.shows.find(s => String(s.key) === offer.showKey);
+      const row = state.shows?.[offer.showKey];
+      if (!show || show.ended || row?.ended || row?.deleted || claimOf(state, offer.showKey)?.used || dateId(show.date) !== dateId(offer.date))
         throw new Error('Der angebotene Showtermin hat sich geändert.');
       if (dealsOf(state).some(d => d.mode === 'fixed' && d.showKey === offer.showKey && dateId(d.date) === dateId(offer.date) && sameVenue(d.venue, offer.venue)))
         throw new Error('Für diese Halle und Show gibt es bereits eine Zusage.');
     }
     rememberRequest(state, offer, m);
     r.deals[offer.id] = { ...offer, ...(offer.answer ? {answer:{...offer.answer,pending:null}} : {}), signed: Date.now() };
+    if (show) {
+      // Only save the venue and its reservation. Leave the existing card (or
+      // spreadsheet fallback for a previously unedited show) intact.
+      (state.shows ||= {})[offer.showKey] ||= {};
+      assign(state, show, offer.venue, offer.id);
+    }
     return r.deals[offer.id];
   }
   K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, findVenue, possible, claimOf,

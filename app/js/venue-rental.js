@@ -180,7 +180,7 @@
     try {
       if (act==='accept' && d && !await K.dialog.confirm({
         title:'Mietvertrag abschließen?',ok:'Abschließen',icon:'contract',
-        text:`${d.hallName} · ${context(d)}\n${eur(d.price)} pro Show\n\nBezahlt wird erst beim Showabrechnen.`
+        text:`${d.hallName} · ${context(d)}\n${eur(d.price)} pro Show\n\n${d.mode==='fixed'?'Der Veranstaltungsort wird direkt in die Card dieses Termins übernommen und ersetzt die bisherige Auswahl. Du kannst ihn dort weiterhin ändern.\n\n':''}Bezahlt wird erst beim Showabrechnen.`
       })) return;
       aiSnap=await K.store.venueTransaction(st=>{
         R().assertWeek(st,m);
@@ -203,8 +203,8 @@
           R().saveOffer(st,claimed);return claimed;
         } else throw new Error('Unbekannte Aktion.');
         return null;
-      },R().guards.concat(R().requestGuards));
-      if(act==='accept') K.toast('Mietvertrag abgeschlossen · noch nichts abgebucht');
+      },R().guards.concat(R().requestGuards,act==='accept'&&d?.mode==='fixed'?['shows/'+d.showKey]:[]));
+      if(act==='accept') K.toast(d.mode==='fixed'?'Mietvertrag abgeschlossen · in der Card reserviert':'Mietvertrag abgeschlossen · noch nichts abgebucht');
     } catch(err){K.toast(err.message);}
     finally {busy=false;K.rebuild();}
     if(aiSnap) await answerAI(aiSnap,token);
