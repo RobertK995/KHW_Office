@@ -19,7 +19,8 @@
     mitte:'Letztes Gegenangebot der Hallenleitung.',
     nein:'Gegenangebot abgelehnt. Das ursprüngliche Angebot bleibt bestehen.',
   })[d.answer?.outcome] || '';
-  const btn = (label,act,cls='primary',disable=false) => `<button type="button" class="btn ${cls}" data-vrent="${act}" ${disable?'disabled':''}>${esc(label)}</button>`;
+  const buttonIcons = {quote:'send',accept:'task_alt','open-neg':'handshake',negotiate:'handshake',retry:'refresh'};
+  const btn = (label,act,cls='primary',disable=false) => `<button type="button" class="btn ${cls}" data-vrent="${act}" ${disable?'disabled':''}>${buttonIcons[act]?icon(buttonIcons[act]):''}${esc(label)}</button>`;
   const step = (no, title, body) => `<div class="form-step"><h4><b>${no}</b>${esc(title)}</h4>${body}</div>`;
   const select = (name, label, values, active) => `<label class="ro"><span>${esc(label)}</span><select class="field" data-vrent-field="${name}" ${values.length ? '' : 'disabled'}>
     <option value="" disabled hidden ${values.some(([id]) => String(id) === String(active)) ? '' : 'selected'}>Bitte wählen</option>${values.map(([id,text]) => `<option value="${esc(id)}" ${String(id) === String(active) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
@@ -59,7 +60,11 @@
     if (!hallOpts.some(([id]) => id === f.hallId)) f.hallId = '';
     const d=draft(m,f), waiting=R().pending(d), active=R().activeOffer(d);
     const asked = !!f.hallId && R().requestedThisWeek(S(), f.cityId, f.hallId, m);
-    const canQuote = !!f.countryId && !!f.cityId && !!f.hallId && !asked;
+    // Paketgröße kommt weiterhin aus dem Regelwerk (dort 2–100 Nutzungen).
+    const maxBundle = Math.min(100,Math.floor(Number(config.maxBundle)||0));
+    const bundleCounts = Array.from({length:Math.max(0,maxBundle-1)},(_,i)=>[String(i+2),String(i+2)]);
+    if (!d && !bundleCounts.some(([id])=>id===String(f.count))) f.count=String(Math.min(3,maxBundle));
+    const canQuote = !!f.countryId && !!f.cityId && !!f.hallId && !asked && (f.mode!=='bundle'||bundleCounts.length>0);
     const shows = m.shows.filter(s => !s.ended).map(s => [s.key, `${U().showTitle(s)} · ${fullDate(s.date)}`]);
     const setup = `<div class="form-row">${select('countryId', 'Land', countries.map(c => [c.id, c.name]), f.countryId)}
           ${select('cityId', 'Stadt', cities.map(c => [c.id, c.name]), f.cityId)}
@@ -67,9 +72,9 @@
     const lockedHint = `<p class="hint">Für diese Halle wurde in dieser Spielwoche (${esc(K.rules.contract.weekLabel(m))}) bereits ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.</p>`;
     const unavailable=d && !active && !d.accepted;
     const offer = d ? `<div class="form-row two">${ro('Mietvertrag',d.mode==='fixed'?'Einzeltermin':'Flexibles Paket')}${ro(d.mode==='fixed'?'Showtermin':'Nutzungen',esc(context(d)))}</div>${lockedHint}`
-      : `<div class="form-row">${select('mode', 'Mietvertrag', [['fixed','Einzeltermin'], ['bundle','Flexibles Paket']], f.mode)}
+      : `<div class="form-row two">${select('mode', 'Mietvertrag', [['fixed','Einzeltermin'], ['bundle','Flexibles Paket']], f.mode)}
         ${f.mode === 'fixed' ? select('showKey', 'Showtermin', shows, f.showKey)
-          : `<label class="ro"><span>Nutzungen</span><input type="number" min="2" max="${config.maxBundle}" step="1" class="field" data-vrent-field="count" value="${esc(f.count)}"></label>`}</div>
+          : select('count','Nutzungen',bundleCounts,f.count)}</div>
         <div class="actions">${btn('Angebot anfragen','quote','primary',busy||!canQuote)}</div>
         ${asked ? lockedHint : '<p class="hint">Pro Veranstaltungsort gibt es ein Angebot je Spielwoche.</p>'}`;
     const actions = !d ? U().empty('Die Bedingungen erscheinen mit dem Angebot.')
@@ -116,7 +121,6 @@
   });
   document.addEventListener('input', e => {
     if (K.state.view !== 'contract' || K.state.contractTab !== 'venues') return;
-    if (e.target.dataset?.vrentField === 'count') fields().count = e.target.value;
     const d=draft(); if (!d) return;
     if (e.target.id==='venue-proposal') edit(d).proposal=e.target.value;
     if (e.target.id==='venue-counter-price') edit(d).price=e.target.value;
