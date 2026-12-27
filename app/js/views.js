@@ -36,8 +36,8 @@ window.KHW = window.KHW || {};
   /* ───────────── Card-Tabelle ───────────── */
   function matchTable(show) {
     if (!show.matches.length) return empty('Für diese Show ist noch nichts eingetragen.');
-    // Farbig hinterlegte Namen in der Tabelle = der Wrestler hatte einen Eintrag im Verletzungsstatus
-    const hurt = (mt, k) => mt.marks[k] ? `<span class="ms sm hurt" title="War zu diesem Zeitpunkt mit einem Verletzungsstatus eingetragen">healing</span>` : '';
+    // Historische Markierungen nur für gelaufene Shows; sonst gilt der aktuelle Kader.
+    const hurt = (mt, k) => (show.ended ? (mt.marks || {}) : K.cardInjuryMarks(M, mt))[k] ? `<span class="ms sm hurt" title="${show.ended ? 'War zu diesem Zeitpunkt mit einem Verletzungsstatus eingetragen' : 'Aktuell verletzt'}">healing</span>` : '';
     const rows = show.matches.map(mt => {
       const versus = (mt.winner && mt.loser)
         ? `<div class="vs"><span class="win">${wlList(mt.winner)}${hurt(mt, 'winner')}</span><span class="vs-x">besiegt</span><span class="lose">${wlList(mt.loser)}${hurt(mt, 'loser')}</span></div>`

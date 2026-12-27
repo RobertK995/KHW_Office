@@ -173,7 +173,12 @@ window.KHW = window.KHW || {};
         K.venueRental.consume(st, actual, lease);
         const base = st.shows[key] && st.shows[key].matches ? st.shows[key] : { matches: s.matches.map(mt => ({ type: mt.type, winner: mt.winner, loser: mt.loser, extra: mt.extra, storyline: mt.storyline, stars: mt.stars === null ? '' : mt.stars, bet: mt.bet, notes: mt.notes, marks: mt.marks, title: mt.title })), venue: s.venue, name: s.name };
         titles.filter(c => !c.defended).forEach(c => { st.titles[c.title] = (st.titles[c.title] || []).concat({ holder: c.to, show: key }); });
-        base.matches.forEach((x, i) => { const r = stars.rows[i]; if (r && r.stars !== null) { x.stars = r.stars; x.bonus = r.bonus > 0; } });
+        base.matches.forEach((x, i) => {
+          const r = stars.rows[i]; if (r && r.stars !== null) { x.stars = r.stars; x.bonus = r.bonus > 0; }
+          // Auch bereits gespeicherte Cards können noch alte Zellfarben enthalten.
+          // Erst beim Abschluss echte Verletzungen sichern, damit die alten Symbole nie wieder auftauchen.
+          x.marks = K.cardInjuryMarks(m, x);
+        });
         st.shows[key] = Object.assign(base, { ended: true });
         bookings.forEach(b => st.bookings.push(b));
         st.game.stars = (st.game.stars || 0) + stars.total;

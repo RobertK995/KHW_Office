@@ -576,6 +576,8 @@ window.KHW = window.KHW || {};
   function finish(s) {
     const own = K.store ? K.store.state.shows[s.key] : null;
     s.info = (own && own.info) || '';   // allgemeine Info-Notiz zur Show
+    // Zellfarben und früher gespeicherte Markierungen sind keine Verletzungen einer offenen Show.
+    if (!s.ended) s.matches.forEach(mt => { mt.marks = {}; });
     s.hasContent = s.matches.length > 0;
     s.stars = s.matches.reduce((t, x) => t + (x.stars || 0), 0);
     // Reihenfolge am Tag: eigene Angabe der Show (Admin), sonst die der Reihe, sonst Standard je Art
@@ -589,6 +591,16 @@ window.KHW = window.KHW || {};
   K.participants = mt => [...new Set([...K.splitNames(mt.winner), ...K.splitNames(mt.loser), ...K.splitNames(mt.extra)])];
   K.winners = mt => K.splitNames(mt.winner);
   K.losers = mt => K.splitNames(mt.loser);
+  // Nur echte aktuelle Verletzungen (auch in Teams), nie alte Zellfarben oder Nicht-Verfügbarkeit.
+  // Bei der Abrechnung wird dieser Zustand als Historie gespeichert.
+  K.cardInjuryMarks = (m, mt) => {
+    const marks = {};
+    if (!K.injuredIn) return marks;
+    ['winner', 'loser', 'extra'].forEach(f => {
+      if (K.injuredIn(m, { [f]: K.rnList(mt[f]) }).length) marks[f] = true;
+    });
+    return marks;
+  };
 
   /** Bilanz eines Wrestlers oder Teams über alle gelaufenen Shows. */
   K.record = (m, name) => {

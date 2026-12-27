@@ -22,7 +22,11 @@ window.KHW = window.KHW || {};
     K.store.update(st => { st.shows[key] = Object.assign({}, st.shows[key], { matches: s.matches.map(plain), venue: Object.assign({}, s.venue), name: s.name }); });
   }
   const own = key => K.store.state.shows[key];
-  const edit = (key, fn) => K.store.update(st => fn(st.shows[key]));
+  const edit = (key, fn) => K.store.update(st => {
+    const row = st.shows[key], show = K.model && K.model.show(key);
+    fn(row);
+    if (show && !show.ended) (row.matches || []).forEach(mt => { mt.marks = {}; });
+  });
 
   /* ───────────── Bausteine ───────────── */
   const starTxt = x => x === null || x === undefined || x === '' ? '' : `${fmt(x, x % 1 ? 1 : 0)} ★`;
@@ -154,9 +158,10 @@ window.KHW = window.KHW || {};
     let k = 0;
     return `<ol class="mlist">${s.matches.map((mt, i) => {
       const label = mt.promo ? 'Segment' : `Match ${++k}`;
-      const hurt = key => mt.marks && mt.marks[key] ? `<span class="ms sm hurt" title="War zu diesem Zeitpunkt verletzt eingetragen">healing</span>` : '';
+      const marks = s.ended ? (mt.marks || {}) : K.cardInjuryMarks(m, mt);
+      const hurt = key => marks[key] ? `<span class="ms sm hurt" title="${s.ended ? 'War zu diesem Zeitpunkt verletzt eingetragen' : 'Aktuell verletzt'}">healing</span>` : '';
       const vs = mt.winner && mt.loser ? `<b>${u.wlList(mt.winner)}${hurt('winner')}</b> <span class="muted">besiegt</span> ${u.wlList(mt.loser)}${hurt('loser')}`
-        : mt.winner ? `<b>${u.wlList(mt.winner)}</b>` : mt.loser ? `${u.wlList(mt.loser)}` : '';
+        : mt.winner ? `<b>${u.wlList(mt.winner)}${s.ended ? '' : hurt('winner')}</b>` : mt.loser ? `${u.wlList(mt.loser)}${s.ended ? '' : hurt('loser')}` : '';
       const extra = mt.extra ? `${vs ? '<span class="muted"> · mit </span>' : ''}${u.wlList(mt.extra)}${hurt('extra')}` : '';
       let bet = '';
       if (mt.bet) {
