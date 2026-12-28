@@ -24,6 +24,13 @@ test('only the next unfinished Lucky7 show is eligible, with actual title and ma
   const offline=K.views.khwplus.render({dueShow:null});
   assert.doesNotMatch(offline,/data-kp="start"|kp-off-dot|class="kp-live"/);
   assert.match(offline,/Der Stream ist verfügbar/);
+  for(const view of [html,offline]) {
+    assert.match(view, /class="kp-brand" src="\.\.\/img\/logos\/KHW-Plus-Logo\.png" alt="KHW\+"/);
+    assert.doesNotMatch(view,/class="kp-brand" src="khw\.png"/);
+    assert.match(view,/class="kp-lucky" src="lucky\.png"/);
+  }
+  assert.equal(K.LOGOS.KHW,'khw.png');
+  assert.ok(fs.existsSync(__dirname+'/../img/logos/KHW-Plus-Logo.png'));
 });
 test('start marked for current show, ignores previous sessions, old or other videos; calculates synchronized offset',()=>{
   const {s,A}=setup(),t=1000000;

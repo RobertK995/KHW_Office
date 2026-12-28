@@ -40,7 +40,7 @@ window.KHW = window.KHW || {};
   const signal=()=>getEvent(K.store?.state?.[SIGNAL]);
   const connected=()=>!K.cloud?.on||K.cloud.test||K.cloud.status==='verbunden';
   const logo=(name,cls)=>'<img class="'+cls+'" src="'+esc(K.LOGOS[name])+'" alt="'+esc(name)+'">';
-  const masthead=()=>'<div class="kp-head">'+logo('KHW','kp-brand')+'<nav class="kp-menu" aria-label="KHW+ Vorschau"><span class="kp-selected" aria-current="page">Live</span><span aria-disabled="true">Shows</span></nav><div class="kp-search" aria-disabled="true">'+icon('search')+'<span>Suche</span></div></div>';
+  const masthead=()=>'<div class="kp-head">'+'<img class="kp-brand" src="../img/logos/KHW-Plus-Logo.png" alt="KHW+">'+'<nav class="kp-menu" aria-label="KHW+ Vorschau"><span class="kp-selected" aria-current="page">Live</span><span aria-disabled="true">Shows</span></nav><div class="kp-search" aria-disabled="true">'+icon('search')+'<span>Suche</span></div></div>';
   function poster(m,s){
     const people=cast(m,s);
     return '<div class="kp-poster"><div class="kp-glow" aria-hidden="true"></div>'+
