@@ -207,7 +207,7 @@ window.KHW = window.KHW || {};
     ['show', 'Show', () => ['', ...K.khwShows()]], ['status', 'Status', () => ['', ...K.STATUS]], ['alignment', 'Ausrichtung', ['', 'Face', 'Heel']],
     ['gender', 'Geschlecht', ['m', 'w']], ['promotion', 'Promotion'], ['injury', 'Verletzung (Grund)'], ['unavailable', 'Nicht verfügbar (Grund)'],
     ['contractEnd', 'Vertragsende'], ['gimmick', 'Gimmick'], ['notes', 'Besonderheiten'],
-    ['elo', 'ELO', 'number'], ['image', 'Bild (Adresse)'],
+    ['elo', 'ELO', 'number'], ['image', 'Bild (Adresse)'], ['age', 'Alter', 'age'], ['hometown', 'Heimatort'],
   ];
   const baseSheet = K.wrestlerSheet;
   K.wrestlerSheet = (m, name) => {
@@ -219,7 +219,7 @@ window.KHW = window.KHW || {};
       const v = w[k] === null || w[k] === undefined ? '' : w[k];
       return `<label class="ro"><span>${esc(label)}</span>${Array.isArray(opts)
         ? `<select class="field" data-wf="${k}">${opts.map(o => `<option value="${esc(o)}" ${String(o) === String(v) ? 'selected' : ''}>${esc(o || '–')}</option>`).join('')}</select>`
-        : `<input class="field" data-wf="${k}" ${t === 'number' ? 'type="number" step="0.1"' : ''} value="${esc(v)}">`}</label>`;
+        : `<input class="field" data-wf="${k}" ${t === 'number' ? 'type="number" step="0.1"' : t === 'age' ? 'type="number" min="1" max="120" step="1"' : ''} value="${esc(v)}">`}</label>`;
     };
     return html + `<section class="admin-edit"><h4 class="section">${icon('shield_person')} Admin: Daten bearbeiten</h4>
       <div class="aw-grid">${WFIELDS.map(ctl).join('')}</div>
@@ -236,6 +236,12 @@ window.KHW = window.KHW || {};
       const f = WFIELDS.find(x => x[0] === el.dataset.wf);
       patch[el.dataset.wf] = f && f[2] === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     });
+    const age=K.ageValue(patch.age);
+    if (patch.age!==undefined && patch.age!=='' && age===null) { K.toast('Bitte ein ganzzahliges Alter von 1 bis 120 eingeben.'); return; }
+    const w=K.model?.byName.get(name);
+    if (patch.age!==undefined) { if(age===w?.age) delete patch.age; else Object.assign(patch,{age,ageYear:age===null?null:K.model.curYear}); }
+    if(w && patch.hometown!==undefined && patch.hometown!==(w.hometown||'')) Object.assign(patch,{hometownSource:'',hometownInfo:''});
+    if (w && patch.image!==undefined && patch.image!==w.image) Object.assign(patch,{imageSource:'',imageCredit:'',imageLicense:'',imageLicenseUrl:''});
     K.store.update(st => { st.wrestlers[name] = Object.assign({}, st.wrestlers[name], patch); });
     K.rebuild();
     const body = document.getElementById('drawer-body');

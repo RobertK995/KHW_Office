@@ -114,13 +114,14 @@ window.KHW = window.KHW || {};
     const v=s.venue || {};
     return { land:v.land,stadt:v.stadt,halle:v.labelAtClose || K.mapVenues?.venueDetails?.(v)?.label || v.halle, datum:dates(s.date),typ:s.type };
   }
+  const matchHome=(w,filter)=>!String(filter??'').trim() || String(w?.hometown||'').toLocaleLowerCase('de').includes(String(filter).trim().toLocaleLowerCase('de'));
   const W_FIELDS = {
     name: w => w.name, gimmick: w => w.gimmick, tagteam: w => w.tagTeam,
     stable: w => w.stable, titel: w => w.titles.join(', '), status: w => w.status, show: w => w.show, ausrichtung: w => w.alignment,
     promotion: w => w.promotion, verletzung: w => w.injury, storyline: w => w.storyline, vertragsende: w => w.contractEnd,
     geschlecht: w => w.gender, besonderheiten: w => w.notes,
     elo: w => Number.isFinite(w.elo) ? K.fmt(w.elo,1) : null, restmonate: restMonths, vertragsstatus: contractStatus,
-    nichtverfuegbar: w => w.unavailable,
+    nichtverfuegbar: w => w.unavailable, alter: w => Number.isSafeInteger(w.age)&&w.age>0?w.age:null, heimatort: w=>w.hometown,
   };
   const eq = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
   // Haupttitel je Show und Geschlecht (für „Titelchance“-Einträge im Vertrag) stehen im Regelwerk (Bereich „titles“).
@@ -143,6 +144,7 @@ window.KHW = window.KHW || {};
         ['verletzt', 'Verletzungsstatus', ['', 'ja', 'nein']], ['champion', 'Hält einen Titel', ['', 'ja', 'nein']],
         ['besonderheit', 'Besonderheiten enthalten (optional, z. B. EX KHW)', null],
         ['vertragsstatus', 'Vertragsstatus', CONTRACT_FILTERS], ['nichtverfuegbar','Nicht verfügbar gesetzt',['','ja','nein']],
+        ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null],
         ['feld', 'Ausgabe', Object.keys(W_FIELDS)], ['als', 'Kürzel zum Wiederverwenden (optional, z. B. a)', null],
       ],
       run(p, m, ctx) {
@@ -153,8 +155,8 @@ window.KHW = window.KHW || {};
           (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) && (!status || eq(w.status, status)) && (!p.promotion || eq(w.promotion, p.promotion)) &&
           (!p.besonderheit || String(w.notes || '').toLowerCase().includes(p.besonderheit.toLowerCase())) &&
           (!p.verletzt || (p.verletzt === 'ja') === !!w.injury) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) &&
-          matchContract(w,m,p.vertragsstatus) && (!p.nichtverfuegbar || (p.nichtverfuegbar === 'ja') === !!w.unavailable) && !ctx.used.has(w.name));
-        if (!pool.length) return p.vertragsstatus || p.nichtverfuegbar ? missing(ctx,'[kein passender Wrestler]') : { text: '[kein passender Wrestler]' };
+          matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && matchContract(w,m,p.vertragsstatus) && (!p.nichtverfuegbar || (p.nichtverfuegbar === 'ja') === !!w.unavailable) && !ctx.used.has(w.name));
+        if (!pool.length) return p.vertragsstatus || p.nichtverfuegbar || p.altermin || p.altermax || p.heimatort ? missing(ctx,'[kein passender Wrestler]') : { text: '[kein passender Wrestler]' };
         const w = rnd(pool); ctx.used.add(w.name);
         return { text: fieldOf(w, p.feld,m), obj: w };
       },
@@ -200,11 +202,11 @@ window.KHW = window.KHW || {};
     nurwenn: {
       label: 'Nur wenn', icon: 'filter_alt', hint: 'Bedingung für den ganzen Eintrag: Passt der Vertragspartner nicht, wird der Eintrag beim Ziehen übersprungen. Gibt selbst keinen Text aus.',
       params: () => [['geschlecht', 'Geschlecht', ['', 'm', 'w']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']], ['status', 'Status', ['', ...K.STATUS]],
-        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']], ['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS]],
+        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']], ['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS], ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null]],
       run(p, m, ctx) {
         const w = ctx.person;
-        const ok = !w ? !p.vertragsstatus : matchContract(w,m,p.vertragsstatus) && (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
-          (!p.status || eq(w.status, p.status)) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) && (!p.show || eq(ctx.show, p.show));
+        const ok = matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && (!w ? !p.vertragsstatus : matchContract(w,m,p.vertragsstatus) && (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
+          (!p.status || eq(w.status, p.status)) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) && (!p.show || eq(ctx.show, p.show)));
         if (!ok) ctx.skip = true;
         return { text: '' };
       },
@@ -541,7 +543,7 @@ window.KHW = window.KHW || {};
       const rows = list.entries.filter(e => !q || e.text.toLowerCase().includes(q));
 
       const params = fn ? `<div class="idb-params"><b>${icon(fn.icon)}${esc(fn.label)}</b><small>${esc(fn.hint)}</small><div class="idb-fields">${fn.params(m).map(([k, label, opts]) =>
-          `<label>${esc(label)}${opts ? `<select class="field" data-p="${k}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o || 'egal']; return `<option value="${esc(v)}">${esc(l)}</option>`; }).join('')}</select>` : `<input class="field" data-p="${k}">`}</label>`).join('')}</div>
+          `<label>${esc(label)}${opts ? `<select class="field" data-p="${k}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o || 'egal']; return `<option value="${esc(v)}">${esc(l)}</option>`; }).join('')}</select>` : `<input class="field" data-p="${k}" ${['altermin','altermax'].includes(k)?'type="number" min="1" max="120" step="1"':''}>`}</label>`).join('')}</div>
           <div class="toolbar"><button class="btn tonal" data-idb="insert">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>` : st.idbFunc === 'ref' ? refParams(entry) : st.idbFunc === 'refOrt' ? refParams(entry,true) : '';
 
       const editor = entry ? `<section class="card idb-editor"><header class="card-h"><h3>${icon('edit')}Eintrag bearbeiten</h3>

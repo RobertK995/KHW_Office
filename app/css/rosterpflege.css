@@ -1,0 +1,13 @@
+/* Entfernbare Pflegeansicht; keine Spielregeln. */
+.rp-layout{display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,3fr);gap:18px;align-items:start}
+.rp-list{display:flex;flex-direction:column;max-height:65vh;overflow:auto;margin-top:12px;gap:4px}
+.rp-person{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;background:transparent;color:inherit;border:0;padding:10px 12px;border-radius:6px;cursor:pointer}
+.rp-person:hover,.rp-person.on{background:rgba(127,127,127,.15)}
+.rp-person small,.rp-candidate small{opacity:.7}.rp-panel{display:flex;flex-direction:column;gap:14px}
+.rp-panel h4{margin:8px 0 0}.rp-search{display:flex;align-items:end;gap:12px}.rp-search .ro{flex:1}
+.rp-images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.rp-images>.empty{grid-column:1/-1}.rp-candidate button{display:flex;flex-direction:column;gap:8px;background:transparent;border:1px solid rgba(127,127,127,.35);padding:8px;border-radius:8px;color:inherit;width:100%;cursor:pointer}
+.rp-candidate.on button{border-color:var(--accent,#c55);box-shadow:0 0 0 1px var(--accent,#c55)}
+.rp-candidate img{width:100%;height:220px;object-fit:contain;display:block;background:rgba(127,127,127,.08);border-radius:4px}
+.rp-candidate button span{display:flex;align-items:center;gap:6px}.rp-candidate small{display:block;padding:6px}
+@media(max-width:850px){.rp-layout{grid-template-columns:1fr}.rp-list{max-height:30vh}.rp-candidate img{height:150px}.rp-search{flex-wrap:wrap}}

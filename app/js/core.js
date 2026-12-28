@@ -15,6 +15,28 @@ window.KHW = window.KHW || {};
     return parseFloat(t);
   };
 
+  /** Spielalter: ganze Jahre; unbekannt bleibt null. */
+  K.ageValue = value => {
+    const t=String(value ?? '').trim();
+    if (!/^\d+$/.test(t)) return null;
+    const age=Number(t);
+    return Number.isInteger(age) && age>=1 && age<=120 ? age : null;
+  };
+  // Ein Alterswert wird im Jahr der Eingabe verankert. Der Jahreswechsel ist rein abgeleitet:
+  // auch zwei gleichzeitige Clients oder beliebig viele Neuladungen können ihn nicht doppelt zählen.
+  K.ageAtYear = (age, anchor, current) => {
+    const base=K.ageValue(age);
+    if(base===null)return null;
+    if(!Number.isInteger(anchor)||!Number.isInteger(current))return base;
+    return Math.max(1,base+current-anchor);
+  };
+  K.ageMatches = (w, min, max) => {
+    const hasMin=String(min ?? '').trim()!=='', hasMax=String(max ?? '').trim()!=='';
+    if (!hasMin && !hasMax) return true;
+    const age=Number.isSafeInteger(w?.age)&&w.age>0?w.age:null, lo=K.ageValue(min), hi=K.ageValue(max);
+    return age!==null && (!hasMin || lo!==null && age>=lo) && (!hasMax || hi!==null && age<=hi);
+  };
+
   /** Ein Blatt aus dem API-Abzug. Zelle = [zeile, spalte, wert, anzeige, formel, notiz, hintergrund]. */
   K.Sheet = class {
     constructor(name, raw) {

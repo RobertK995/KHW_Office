@@ -43,6 +43,7 @@ window.KHW = window.KHW || {};
     if (K.store) K.store.patchRoster(m.roster);   // Änderungen und neu aufgenommene Wrestler aus dem Klickdummy
     m.byName = new Map(m.roster.map(w => [w.name, w]));
     contracts(m);   // Vertragsende mit Jahr, wer gerade einen Vertrag hat
+    m.roster.forEach(w => { w.ageBase = K.ageValue(w.age); w.age = K.ageAtYear(w.ageBase,w.ageYear,m.curYear); });
     renameTitleHolders(m);   // umbenannte Wrestler (Matches folgen nach dem Aufbau der Shows)
     buildGroups(m);   // Teams und Stables (eigene Listen, ein Wrestler kann in mehreren Teams sein)
     m.roster.forEach(w => { w.titles = titlesOf(m.titles, w); });
@@ -279,7 +280,7 @@ window.KHW = window.KHW || {};
         row: r, name, gender: g(2), status: g(3), alignment: dash(g(4)), show: dash(g(5)), promotion: g(6),
         tagTeam: g(8), mixedTeam: K.rn(g(9)), stable: g(10), injury: g(12), contractEnd: g(13), gimmick: g(14),
         notes: g(15), popularity: sh.n(r, 16), bond: sh.n(r, 17), personal: g(18), in2k: sh.b(r, 19),
-        music: g(20), image: /^https?:\/\//.test(g(21)) ? g(21) : '', elo: sh.n(r, 22),
+        music: g(20), age: null, ageYear: null, hometown: '', image: /^https?:\/\//.test(g(21)) ? g(21) : '', elo: sh.n(r, 22),
       };
       // Nur Shows der KHW zählen (TryOut, Lucky7, eigene Reihen). Shows anderer Ligen (z. B. BlackAce) fallen weg.
       if (w.show && !khwShows.includes(w.show)) w.show = '';

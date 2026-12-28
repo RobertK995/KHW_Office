@@ -113,3 +113,36 @@ test('show and Storyline additions coexist with previous variable syntax',()=>{
   assert.equal(r('{titel:name=Titel}'),'Last');
   assert.equal(r('{a=wrestler} {a.name} {zahl:von=5;bis=10} {wahl:aus=x|y}'),'Last Last 5 x');
 });
+
+test('Spielalter als Ausgabe, Wiederverwendung und inklusive Altersgrenzen; unbekannt bleibt unbekannt',()=>{
+  const {K,m,roster,storage}=fixture();
+  roster[0].age=21;roster[1].age=30;roster[2].age=39;roster[3].age=null;
+  assert.equal(K.idbResolve('{wrestler:altermin=30;altermax=39}',m),'Next');
+  assert.equal(K.idbResolve('{a=wrestler:altermin=39;altermax=39}: {a.alter}',m),'Long: 39');
+  assert.equal(K.idbResolve('{wrestler:altermax=21;feld=alter}',m),'21');
+  assert.equal(K.idbResolve('{person:feld=alter}',m,{person:roster[2]}),'39');
+  assert.equal(K.idbResolve('{person:feld=alter}',m,{person:roster[3]}),'–');
+  assert.equal(K.ageMatches(roster[3],21,39),false);
+  assert.equal(K.ageMatches(roster[3],'',''),true);
+  assert.equal(K.ageMatches(roster[0],'bad',''),false);
+  assert.equal(K.ageValue(''),null);
+  assert.equal(K.ageValue('3.5'),null);
+  assert.equal(K.ageValue('32'),32);
+  storage.set('khw.idb',JSON.stringify({cleanup1:true,nextId:5,seeded:[],lists:[{id:1,name:'Age',entries:[
+    {id:2,text:'{nurwenn:altermin=30;altermax=39}Passend'},{id:3,text:'Fallback'}]}]}));
+  assert.equal(K.idbDraw('Age',m,{person:roster[0]}).text,'Fallback');
+  assert.equal(K.idbDraw('Age',m,{person:roster[1]}).text,'Passend');
+  assert.equal(K.idbDraw('Age',m,{person:roster[3]}).text,'Fallback');
+  assert.equal(K.idbDraw('Age',m).text,'Fallback');
+});
+
+test('Heimatort can be used as field, alias, wrestler filter and conditional filter',()=>{
+  const {K,m,roster,storage}=fixture();
+  roster[0].hometown='Köln, Deutschland';roster[1].hometown='Toronto, Kanada';roster[2].hometown='Calgary, Kanada';
+  assert.equal(K.idbResolve('{a=wrestler:heimatort=kanada} aus {a.heimatort}',m),'Next aus Toronto, Kanada');
+  assert.equal(K.idbResolve('{person:feld=heimatort}',m,{person:roster[0]}),'Köln, Deutschland');
+  storage.set('khw.idb',JSON.stringify({cleanup1:true,nextId:5,seeded:[],lists:[{id:1,name:'Heimat',entries:[{id:2,text:'{nurwenn:heimatort=kanada}Passend'},{id:3,text:'Fallback'}]}]}));
+  assert.equal(K.idbDraw('Heimat',m,{person:roster[0]}).text,'Fallback');
+  assert.equal(K.idbDraw('Heimat',m,{person:roster[1]}).text,'Passend');
+  assert.equal(K.idbDraw('Heimat',m).text,'Fallback');
+});

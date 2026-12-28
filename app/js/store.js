@@ -96,7 +96,7 @@ window.KHW = window.KHW || {};
       (state.added || []).forEach(x => {
         if (roster.some(w => w.name === x.name)) return;
         roster.push(Object.assign({ gender: '', status: '', alignment: '', show: '', promotion: '', tagTeam: '', mixedTeam: '', stable: '', injury: '', contractEnd: '',
-          gimmick: '', notes: '', popularity: null, bond: null, personal: '', music: '', image: '', elo: 1000, titles: [], storyline: '' }, x, { added: true }));
+          gimmick: '', notes: '', popularity: null, bond: null, personal: '', music: '', image: '', age: null, ageYear: null, hometown: '', elo: 1000, titles: [], storyline: '' }, x, { added: true }));
       });
       const known = new Set(roster.map(w => w.name));
       Object.entries(state.wrestlers).forEach(([name, patch]) => {

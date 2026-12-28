@@ -136,6 +136,8 @@ window.KHW = window.KHW || {};
     ['name', 'Name', w => `<div class="rname">${avatar(w)}${K.admin && K.admin.on
       ? `<input class="cell-in name-in" data-wname="${esc(w.name)}" id="wname-${esc(w.name.replace(/[^\w]/g, '_'))}" value="${esc(w.name)}" autocomplete="off" spellcheck="false" title="Admin: umbenennen">`
       : `<b>${esc(w.name)}</b>`}${w.injury ? `<span class="ms sm hurt" title="${esc(w.injury)}">healing</span>` : ''}</div>`],
+    ['age', 'Alter', w => `<input type="number" min="1" max="120" step="1" class="cell-in" style="width:65px;min-width:55px;text-align:right" data-wage="${esc(w.name)}" aria-label="Alter: ${esc(w.name)}" value="${esc(w.age ?? '')}" placeholder="–" title="Spielalter bearbeiten">`, 'num'],
+    ['hometown', 'Heimatort', w => `<input class="cell-in" style="min-width:120px" data-whome="${esc(w.name)}" aria-label="Heimatort: ${esc(w.name)}" value="${esc(w.hometown || '')}" placeholder="–" title="Heimatort bearbeiten">`],
     ['show', 'Show', w => showChip(w.show)],
     ['status', 'Status', w => tier(w.status)],
     ['alignment', 'Ausrichtung', w => align(w.alignment)],
@@ -178,7 +180,7 @@ window.KHW = window.KHW || {};
       const sel = (k, label, opts) => `<select class="field" data-rf="${k}"><option value="">${label}</option>${opts.map(o => `<option value="${esc(o[0])}" ${f[k] === o[0] ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
       const q = f.q.toLowerCase();
       const rows = m.roster.filter(w =>
-        (!q || [w.name, w.tagTeam, w.stable, w.gimmick, w.notes, w.titles.join(' ')].join(' ').toLowerCase().includes(q)) &&
+        (!q || [w.name, w.hometown, w.tagTeam, w.stable, w.gimmick, w.notes, w.titles.join(' ')].join(' ').toLowerCase().includes(q)) &&
         (!f.show || (f.show === 'aktiv' ? !!w.show : f.show === 'ohne' ? !w.show : w.show === f.show)) &&
         (!f.promotion || w.promotion === f.promotion) && (!f.status || w.status === f.status) &&
         (!f.gender || w.gender === f.gender) && (!f.alignment || w.alignment === f.alignment));
@@ -187,6 +189,7 @@ window.KHW = window.KHW || {};
         const x = a[sk], y = b[sk];
         // Status nach Rang (Main Event → Newcomer), nicht alphabetisch; ohne Status ans Ende
         if (sk === 'status') { const r = w => { const i = K.STATUS.indexOf(w.status); return i < 0 ? 99 : i; }; return (r(a) - r(b)) * dir || a.name.localeCompare(b.name, 'de'); }
+        if (sk === 'age') return x == null ? (y == null ? a.name.localeCompare(b.name, 'de') : 1) : y == null ? -1 : (x-y)*dir || a.name.localeCompare(b.name,'de');
         if (typeof x === 'number' || typeof y === 'number') return ((x === null ? -1e9 : x) - (y === null ? -1e9 : y)) * dir;
         // Monate nach Kalender (und Jahr), nicht alphabetisch; leere Werte ans Ende
         const mx = K.monthOrder(a, sk), my = K.monthOrder(b, sk);
@@ -195,13 +198,14 @@ window.KHW = window.KHW || {};
       });
       const moved = order.join() !== K.rosterCols.all.join();
       return `<div class="toolbar wrap">
-          <input class="field grow" id="rf-q" type="search" placeholder="Suchen: Name, Team, Gimmick …" value="${esc(f.q)}" data-rf="q">
+          <input class="field grow" id="rf-q" type="search" placeholder="Suchen: Name, Heimatort, Team …" value="${esc(f.q)}" data-rf="q">
           ${sel('show', 'Alle Shows', [['aktiv', 'Aktiver Kader'], ...uniq('show').map(x => [x, x]), ['ohne', 'Ohne Show']])}
           ${sel('promotion', 'Alle Promotions', uniq('promotion').map(x => [x, x]))}
           ${sel('status', 'Jeder Status', K.STATUS.map(x => [x, x]))}
           ${sel('gender', 'm / w', [['m', 'Männer'], ['w', 'Frauen']])}
           ${sel('alignment', 'Face / Heel', [['Face', 'Face'], ['Heel', 'Heel']])}
           <span class="count">${rows.length} von ${m.roster.length}</span>
+          ${admin && K.views.rosterpflege ? `<a class="btn tonal" href="#rosterpflege">${icon('fact_check')}Datenpflege</a>` : ''}
           <button class="btn tonal" data-addw>${icon('person_add')}Wrestler aufnehmen</button></div>
         <p class="hint">Spalten lassen sich am Spaltenkopf an eine andere Stelle ziehen. Ein Klick sortiert.${moved ? ' <a class="btn text" data-set="rcols" data-value="">Reihenfolge zurücksetzen</a>' : ''}${admin ? ` <span class="admin-note">${icon('shield_person')} Admin: alle Felder sichtbar. Ein Klick auf eine Zeile öffnet die Kartei zum Bearbeiten.</span>` : ''}</p>
         <div class="table-wrap"><table class="table hover db"><thead><tr>${cols.map(c =>
@@ -599,11 +603,12 @@ window.KHW = window.KHW || {};
     const hist = rec.rows.slice().reverse().slice(0, 40).map(r => `<tr><td><a href="#shows" data-set="show" data-value="${esc(r.show.key)}">${esc(showTitle(r.show))}</a></td><td><span class="res res-${r.result === 'W' ? 'ok' : r.result === 'L' ? 'bad' : 'mid'}">${r.result === 'W' ? 'Sieg' : r.result === 'L' ? 'Niederlage' : 'dabei'}</span></td><td>${esc(K.participants(r.match).filter(p => p !== name).join(', '))}</td><td class="num">${stars(r.match.stars)}</td></tr>`).join('');
     return `${w.image ? `<img class="portrait" src="${esc(w.image)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
       <h2>${esc(w.name)}</h2>
+      ${w.image && /^https:\/\//.test(w.imageSource || '') ? `<small class="muted">Bild: <a href="${esc(w.imageSource)}" target="_blank" rel="noreferrer">${esc(w.imageCredit || 'Quelle')}</a> ${w.imageLicense ? (/^https:\/\//.test(w.imageLicenseUrl || '') ? `· <a href="${esc(w.imageLicenseUrl)}" target="_blank" rel="noreferrer">${esc(w.imageLicense)}</a>` : '· '+esc(w.imageLicense)) : ''}</small>` : ''}
       <div class="chips">${showChip(w.show)}${tier(w.status)}${align(w.alignment)}${chip(w.promotion, 'outline')}${w.titles.map(t => chip(t, 'accent')).join('')}${K.contractChip ? K.contractChip(w) : ''}</div>
       ${w.unavailable ? `<a class="chip away-chip big" href="#injuries" title="Zur Seite Verletzte">${icon('event_busy')}Nicht verfügbar: ${esc(w.unavailable)}</a>` : ''}
       ${w.injury ? `<a class="chip hurt-chip big" href="#injuries" title="Zur Seite Verletzte">${icon('healing')}${esc(w.injury)}${K.doctorCost ? ` · Behandlung ${eur(typeof w.injuryCost === 'number' ? w.injuryCost : K.doctorCost(m), true)}` : ''}</a>` : ''}
       ${scopeSwitch(m, rec)}${statKpis(K.elo(w.elo), 'ELO', rec)}${eloCurve(w.eloHist)}
-      ${kv([['Gimmick', w.gimmick], ['Teams', (w.teams || []).map(wl).join(', '), true], ['Stable', w.stable], ['Storyline', w.storyline], ['Vertragsende', w.contractEnd], ['Besonderheiten', w.notes], ['Anmerkung / Musik', w.music]])}
+      ${kv([['Alter', w.age == null ? '–' : w.age+' Jahre'], ['Heimatort', w.hometown], ['Gimmick', w.gimmick], ['Teams', (w.teams || []).map(wl).join(', '), true], ['Stable', w.stable], ['Storyline', w.storyline], ['Vertragsende', w.contractEnd], ['Besonderheiten', w.notes], ['Anmerkung / Musik', w.music]])}
       <h4 class="section">Matches${rec.all ? '' : ` <small>Jahr ${m.curYear}</small>`}</h4>${hist ? `<table class="table slim">${hist}</table>` : empty(rec.all ? 'Noch keine Auftritte auf der Card.' : `In Jahr ${m.curYear} noch keine Auftritte.`)}`;
   };
 
@@ -659,6 +664,41 @@ window.KHW = window.KHW || {};
   });
   document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.wnote !== undefined) growCell(e.target); });
   document.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.wnote !== undefined) e.target.style.height = ''; });
+
+  // Spielalter kann auch nach Entfernen des temporären Assistenten manuell gepflegt werden.
+  document.addEventListener('change', e => {
+    const el=e.target, name=el.dataset?.wage;
+    if (name===undefined) return;
+    const w=K.model?.byName.get(name); if (!w) return;
+    const v=K.ageValue(el.value);
+    if (el.validity?.badInput || (el.value!=='' && v===null)) {
+      el.value=w.age ?? ''; K.toast('Bitte ein ganzzahliges Alter von 1 bis 120 eingeben.'); return;
+    }
+    if(v===w.age) return;
+    K.store.update(st=>{st.wrestlers[name]={...st.wrestlers[name],age:v,ageYear:v===null?null:K.model.curYear};});
+    K.rebuild();
+  });
+  document.addEventListener('keydown', e => {
+    const el=e.target;
+    if(el.dataset?.whome!==undefined){
+      if(e.key==='Enter'){e.preventDefault();el.blur();}
+      if(e.key==='Escape'){el.value=K.model?.byName.get(el.dataset.whome)?.hometown || '';el.blur();}
+      return;
+    }
+    if(el.dataset?.wage===undefined) return;
+    if(e.key==='Enter'){e.preventDefault();el.blur();}
+    if(e.key==='Escape'){el.value=K.model?.byName.get(el.dataset.wage)?.age ?? '';el.blur();}
+  });
+
+  document.addEventListener('change',e=>{
+    const el=e.target,name=el.dataset?.whome;
+    if(name===undefined)return;
+    const w=K.model?.byName.get(name);if(!w)return;
+    const hometown=String(el.value||'').trim();
+    if(hometown===(w.hometown||''))return;
+    K.store.update(st=>{st.wrestlers[name]={...st.wrestlers[name],hometown,hometownSource:'',hometownInfo:''};});
+    K.rebuild();
+  });
 
   /* ───────────── Wrestler umbenennen ─────────────
      Wrestler aus der Tabelle: store.renames { Originalname: neuer Name } (model.js wendet das überall an).
@@ -723,13 +763,17 @@ window.KHW = window.KHW || {};
         { id: 'promotion', label: 'Promotion', type: 'select', value: 'KHW', options: proms.map(x => [x, x]) },
         { id: 'gimmick', label: 'Gimmick (optional)', placeholder: 'z. B. High Flyer, Rebell' },
         { id: 'image', label: 'Bild-Adresse (optional)', placeholder: 'https://…' },
+        { id: 'age', label: 'Alter (optional)', type: 'number', placeholder: '–' },
+        { id: 'hometown', label: 'Heimatort (optional)', placeholder: 'Stadt, Land' },
       ],
     }).then(v => {
       if (!v) return;
       const name = v.name.trim();
       if (!name) { K.toast('Ohne Namen wurde niemand aufgenommen.'); return; }
       if (m.byName.has(name) || m.roster.some(w => w.name.toLowerCase() === name.toLowerCase())) { K.toast(`${name} steht schon in der Datenbank.`); return; }
-      const w = { name, gender: v.gender, status: v.status, alignment: v.alignment, show: v.show, promotion: v.promotion, gimmick: v.gimmick.trim(),
+      const age=K.ageValue(v.age);
+      if(String(v.age ?? '').trim()!=='' && age===null){K.toast('Bitte ein gültiges ganzzahliges Alter eingeben.');return;}
+      const w = { name, age, ageYear:age===null?null:m.curYear, hometown:String(v.hometown||'').trim(), gender: v.gender, status: v.status, alignment: v.alignment, show: v.show, promotion: v.promotion, gimmick: v.gimmick.trim(),
         image: /^https?:\/\//.test(v.image.trim()) ? v.image.trim() : '', elo: 1000 };
       K.store.update(st => { st.added = (st.added || []).concat(w); });
       // Ohne Show würde der Filter „Aktiver Kader“ ihn verstecken: dann alle zeigen
