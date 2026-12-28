@@ -270,3 +270,113 @@ test('deleted or already settled show cannot be changed by signing old rental of
   assert.equal(R.dealsOf(state).length,0);
   assert.equal(R.claimOf(state,a.key),undefined);
 });
+
+test('venue rental selection and negotiation form are shared stand data, not per-tab state', async () => {
+  const {K,R,state,m,venue}=fixture();
+  const uiSource=fs.readFileSync(__dirname+'/../app/js/venue-rental.js','utf8');
+  // Simulate the shared data received by two independent tabs. Their UI state remains independent.
+  let shared=JSON.parse(JSON.stringify({...state,drafts:{}}));
+  const offer=R.quote(shared,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:3},m);
+  const localTabs=[];
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  function tab(){
+    let local=clone(shared), updates=0, rendered;
+    const handlers={};
+    const T={...K,WEEKDAYS:["Mo","Di"],model:{...m,finance:{balance:100}},state:{view:'contract',contractTab:'venues'},
+      ui:{icon:String,empty:String,showTitle:s=>s.type,card:(_t,body)=>body,resChip:String,thread:()=>''},
+      store:{get state(){return local;},update(fn){fn(local);updates++;shared=clone(local); for(const t of localTabs)t.receive();}},
+      render(){rendered=T.renderVenueRental(T.model);},
+    };
+    vm.runInContext(uiSource,vm.createContext({window:{KHW:T},document:{addEventListener(type,fn){handlers[type]=fn;}},crypto:{randomUUID}}));
+    const t={T,receive(){local=clone(shared);},change(k,value){handlers.change({target:{dataset:{vrentField:k},value}});},
+      input(id,value,offerId=offer.id){handlers.input({target:{id,value,dataset:{vrentOffer:offerId}}});},
+      action(act,skill){return handlers.click({target:{closest:()=>({dataset:{vrent:act,skill}})}});},
+      html(){T.render();return rendered;},writes(){return updates;}};
+    localTabs.push(t);
+    return t;
+  }
+  const a=tab(), b=tab();
+  const hall=Object.keys(K.rules.show.HALLS).find(id=>id!==venue.halle&&id!==R.CASINO);
+  a.html();b.html();
+  assert.equal(a.writes()+b.writes(),0,'render must not persist defaults');
+  a.change('countryId','de');
+  assert.equal(shared.drafts.venueRentForm.cityId,'');
+  b.change('cityId','koeln');
+  a.change('hallId',hall);
+  b.change('mode','fixed');
+  a.change('showKey','b');
+  assert.equal(shared.drafts.venueRentForm.showKey,'b');
+  assert.match(b.html(),/value="b" selected/);
+  a.change('mode','bundle');b.change('count','5');
+  assert.equal(shared.drafts.venueRentForm.count,'5');
+  assert.match(a.html(),/value="5" selected/);
+  a.change('hallId',venue.halle);
+  assert.match(b.html(),/Nachverhandeln/);
+  await b.action('open-neg');
+  assert.match(a.html(),/id="venue-proposal"/);
+  await a.action('pick','Handwerk');
+  assert.match(b.html(),/class="on" data-vrent="pick" data-skill="Handwerk"/);
+  b.input('venue-proposal','Unser gemeinsamer Vorschlag');
+  a.input('venue-counter-price','39000');
+  assert.match(a.html(),/Unser gemeinsamer Vorschlag/);
+  assert.match(b.html(),/id="venue-counter-price"[^>]+value="39000"/);
+  a.input('venue-proposal','Stale field','another-offer');
+  assert.equal(shared.drafts['venueRentNeg:'+offer.id].proposal,'Unser gemeinsamer Vorschlag');
+  await b.action('close-neg');
+  assert.doesNotMatch(a.html(),/id="venue-proposal"/);
+  await a.action('open-neg');
+  assert.equal(shared.drafts['venueRentNeg:'+offer.id].proposal,'');
+  assert.equal(shared.drafts['venueRentNeg:'+offer.id].price,'');
+  assert.equal(shared.drafts['venueRentNeg:'+offer.id].picks.length,0);
+  assert.equal(a.T.state.venueRentForm,undefined);
+  assert.equal(b.T.state.venueNegForms,undefined);
+  assert.equal(tab().html().includes('id="venue-proposal"'),true,'reopened session restores shared draft');
+});
+
+test('independent device caches receive venue form and negotiation edits via the existing cloud rows', async () => {
+  const {K,R,state,m,venue}=fixture();
+  const offer=R.quote(state,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:3},m);
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  const rows=new Map([['venueRentals',{t:'dict'}],...Object.entries(state.venueRentals).map(([k,v])=>['venueRentals/'+k,v]),['drafts',{t:'dict'}]]);
+  const listeners=[];
+  const supabase={createClient(){return {
+    auth:{getSession:async()=>({data:{session:{user:{email:'test@example.invalid'}}}})},
+    from(table){return {
+      select(){return {order(){return {range:async()=>({data:table==='khw_stand'?[...rows].map(([schluessel,daten])=>({schluessel,daten:clone(daten)})):[],error:null})};}};},
+      async upsert(part){for(const row of part){const old=rows.get(row.schluessel);rows.set(row.schluessel,clone(row.daten));for(const fn of listeners)fn({eventType:old?'UPDATE':'INSERT',new:clone(row)});}return {error:null};},
+      delete(){return {in:async()=>({error:null})};}
+    };},
+    channel(){return {on(type,_filter,fn){if(type==='postgres_changes')listeners.push(fn);return this;},subscribe(fn){fn('SUBSCRIBED');return this;},track:async()=>{}};}
+  };}};
+  function device(){
+    const cache=new Map(),event={};
+    const T={...K,WEEKDAYS:['Mo','Di'],model:{...m,finance:{balance:100}},state:{view:'contract',contractTab:'venues'},
+      ui:{icon:String,empty:String,showTitle:s=>s.type,card:(_t,body)=>body,resChip:String,thread:()=>''},
+      render(){},onRemoteChange(){T.remoteRenders++;},remoteRenders:0};
+    const ctx=vm.createContext({window:{KHW:T,KHW_SUPABASE:{url:'fake',key:'fake'},supabase,addEventListener(){}},
+      document:{addEventListener(type,fn){event[type]=fn;},getElementById(){return null;}},
+      localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},setTimeout,clearTimeout,crypto:{randomUUID}});
+    for(const f of ['cloud','store','venue-rental'])vm.runInContext(fs.readFileSync(__dirname+'/../app/js/'+f+'.js','utf8'),ctx);
+    return {T,cache,change(k,value){event.change({target:{dataset:{vrentField:k},value}});},
+      input(id,value){event.input({target:{id,value,dataset:{vrentOffer:offer.id}}});},
+      action(act){return event.click({target:{closest:()=>({dataset:{vrent:act}})}});}};
+  }
+  async function until(fn){for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}assert.fail('expected realtime update');}
+  const a=device(),b=device();
+  await a.T.cloud.start();await b.T.cloud.start();
+  a.change('hallId',venue.halle);
+  await until(()=>b.T.store.state.drafts.venueRentForm?.hallId===venue.halle && b.T.remoteRenders>0);
+  assert.equal(rows.get('drafts/venueRentForm').hallId,venue.halle);
+  assert.notEqual(a.cache,b.cache);
+  await b.action('open-neg');
+  await until(()=>a.T.store.state.drafts['venueRentNeg:'+offer.id]?.open===true);
+  a.input('venue-proposal','Text von Gerät A');
+  await until(()=>b.T.store.state.drafts['venueRentNeg:'+offer.id]?.proposal==='Text von Gerät A');
+  b.input('venue-counter-price','39000');
+  await until(()=>a.T.store.state.drafts['venueRentNeg:'+offer.id]?.price==='39000');
+  assert.equal(rows.get('drafts/venueRentNeg:'+offer.id).proposal,'Text von Gerät A');
+  assert.equal(rows.get('drafts/venueRentNeg:'+offer.id).price,'39000');
+  const c=device();await c.T.cloud.start();
+  assert.equal(c.T.store.state.drafts['venueRentNeg:'+offer.id].price,'39000');
+  assert.match(c.T.renderVenueRental(c.T.model),/Text von Gerät A/);
+});
