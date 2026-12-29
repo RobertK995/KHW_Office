@@ -71,7 +71,8 @@ window.KHW = window.KHW || {};
       open = { back, finish: v => finish(v) };
       const focusEl = back.querySelector('#modal-input') || okButton;
       focusEl.focus();
-      if (focusEl.select) focusEl.select();
+      if (focusEl.dataset && 'suggestMulti' in focusEl.dataset) focusEl.setSelectionRange(focusEl.value.length, focusEl.value.length);
+      else if (focusEl.select) focusEl.select();
 
       back.addEventListener('mousedown', e => { if (e.target === back) cancel(); });
       back.addEventListener('click', e => {
@@ -86,7 +87,7 @@ window.KHW = window.KHW || {};
         if (b) b.dataset.modal === 'ok' ? ok() : cancel();
       });
       back.addEventListener('keydown', e => {
-        if (e.target._suggestOptions && e.target.classList.contains('dd-open') && ['Enter', 'Escape'].includes(e.key)) return;
+        if (e.target.dataset.suggest && e.target.classList.contains('dd-open') && ['Enter', 'Escape'].includes(e.key)) return;
         if (e.key === 'Escape') { e.preventDefault(); cancel(); }
         else if (e.key === 'Enter' && e.target.dataset && e.target.dataset.sw) { e.preventDefault(); e.target.click(); }
         else if (e.key === 'Enter' && e.target.tagName === 'TEXTAREA') { /* neue Zeile */ }

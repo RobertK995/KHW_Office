@@ -43,3 +43,22 @@ test('a removed show leaves the plan inactive for rescheduling instead of trigge
   assert.equal(K.inbox.planStatus(meeting,K.model),'missing');
   assert.equal(K.navBadge('meets'),1);
 });
+
+test('multi-person meetings include every selected wrestler and all team members, without duplicates', () => {
+  const { K } = fixture();
+  const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'];
+  const roster = names.map(name => ({ name, titles: [], status:'Face' }));
+  const m = { roster, byName: new Map(roster.map(w=>[w.name,w])), curDate:{month:0,week:2,year:4} };
+  K.splitNames = s => String(s).split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+  K.teamMembers = (_,n) => n === 'Stable' ? ['Bravo','Charlie','Delta','Echo'] : null;
+  K.conf = {defaults:()=>({system:'Test',sentences:5,finalAfter:4}),get:()=>({})};
+  K.MONTHS=['Januar'];
+  const who='Alpha, Stable, Bravo, Freier Kontakt';
+  assert.deepEqual(Array.from(K.inbox.meetingPeople(m,who)),names);
+  const item={kind:'meet',origin:'own',who,people:names,place:'Büro',turns:[{who:'us',text:'Hallo'}]};
+  const prompt=K.inbox.buildMessages(m,item)[1].content;
+  for(const name of names) assert.match(prompt,new RegExp(name+':'));
+  assert.match(prompt,/Freier Kontakt/);
+  assert.match(prompt,/Berücksichtige alle Gesprächspartner/);
+  assert.doesNotMatch(prompt,/\[Merken:/);
+});
