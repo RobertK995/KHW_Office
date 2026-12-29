@@ -364,10 +364,10 @@ window.KHW = window.KHW || {};
   }
   function rentalLabel(d, show, withPrice = false) {
     const R = K.venueRental;
-    if (d.home) return 'Heimathalle';
+    if (d.home) return 'Heimathalle · immer verfügbar';
     const own = R.claimOf(K.store.state, show.key)?.dealId === d.id;
     const free = R.usage(K.store.state, d).free;
-    const status = d.mode === 'fixed' ? R.weekLabel(d.date) : `${free} von ${d.count} frei`;
+    const status = d.mode === 'fixed' ? `Nur für diese Show gültig · ${R.weekLabel(d.date)}` : R.freeLabel(d, free);
     return `${status}${own ? ' · hier reserviert' : ''}${withPrice ? ' · ' + eur(d.price) + ' pro Show' : ''}`;
   }
   function editor(m, s, st) {
@@ -415,6 +415,7 @@ window.KHW = window.KHW || {};
           <label class="ro"><span>Hallentyp</span>${sel('sv-halle', hallOptions.map(h => [h.id, `${h.label} · ${fmt(h.capacity)} Plätze · ${rentalLabel(h.deals[0], s)}`]), v.halle, `data-sv="halle" ${hallOptions.length ? '' : 'disabled'}`, !currentHall && (pending ? 'Bitte Halle wählen' : old(K.mapVenues.venueDetails(v).label)))}</label>
         </div>
         ${dealOptions.length > 1 ? `<label class="ro"><span>Mietvertrag für diese Show</span>${sel('sv-lease', dealOptions.map(d => [d.id, rentalLabel(d, s, true)]), currentDeal.id, 'data-sv="lease"')}</label>` : ''}
+        ${currentHall && !s.ended ? `<p class="hint" data-rental-availability>${u.icon('info')} ${esc(rentalLabel(currentDeal, s))}</p>` : ''}
         <p class="hint">Nur bestätigte Termine und freie Paketnutzungen stehen zur Wahl. ${esc(SR().hallLabel('HK Casino'))} ist in Köln ohne Vertrag verfügbar.
           ${!currentHall ? 'Wähle eine passende Halle. Bis dahin bleibt der bisherige Ort gespeichert.' : ''}</p>
         <a class="btn text sm" href="#contract" data-set="contractTab" data-value="venues">Zur Hallenmiete</a>

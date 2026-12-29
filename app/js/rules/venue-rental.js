@@ -98,6 +98,8 @@
       free: Math.max(0, size(deal) - claims.length),
     };
   }
+  // Shared wording across the contract overview and Card editor.
+  const freeLabel = (deal, free) => `${free} von ${deal.count} Nutzungen frei`;
   function findVenue(state, cityId, hallId) {
     const country = K.mapVenues.available(state).find(c => c.cities.some(city => city.id === cityId));
     const city = country?.cities.find(c => c.id === cityId);
@@ -256,6 +258,6 @@
     }
     return r.deals[offer.id];
   }
-  K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, findVenue, possible, claimOf,
+  K.venueRental = { CASINO, conf, defaults: DEFAULTS, guards, dealsOf, usage, freeLabel, findVenue, possible, claimOf,
     settlement, assign, consume, quote, negotiate, sign, weekLabel, requestGuards, requestedThisWeek, rememberRequest, requestWeek, requestKey, keyOf, offerOf, legacyCurrent, migrateLegacy, saveOffer, assertWeek, activeOffer, pending, claimAnswer, finishAnswer, idbContext };
 })(window.KHW);

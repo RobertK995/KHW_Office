@@ -24,7 +24,7 @@ function fixture() {
   const b = { ...a, key: 'b', date: {...a.date, week:3,day:16} };
   const c = { ...a, key: 'c', date: {...a.date, week:4,day:23} };
   const state = { shows: { a:{venue}, b:{venue}, c:{venue} }, bookings: [], game: {} };
-  return {K,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c],curDate:a.date,currentShow:a.key,contract:{skills:[{name:'Handwerk',lvl:40},{name:'Redekunst',lvl:40}]}},venue,home};
+  return {K,ctx,R:K.venueRental, state, a,b,c,m:{shows:[a,b,c],curDate:a.date,currentShow:a.key,contract:{skills:[{name:'Handwerk',lvl:40},{name:'Redekunst',lvl:40}]}},venue,home};
 }
 
 test('packages reserve, release and consume one credit per show without upfront money', () => {
@@ -379,4 +379,40 @@ test('independent device caches receive venue form and negotiation edits via the
   const c=device();await c.T.cloud.start();
   assert.equal(c.T.store.state.drafts['venueRentNeg:'+offer.id].price,'39000');
   assert.match(c.T.renderVenueRental(c.T.model),/Text von Gerät A/);
+});
+
+
+test('Card editor uses the contract overview wording and distinguishes reserved, fixed and home venues', () => {
+  const {K,ctx,R,state,a,b,c,m,venue,home}=fixture();
+  const bundle=R.sign(state,R.quote(state,{mode:'bundle',cityId:venue.cityId,hallId:venue.halle,count:5},m),m);
+  R.assign(state,a,venue);
+  R.assign(state,b,venue);
+  R.consume(state,a,bundle);
+  // One used and one reserved: the same three free uses as in the archive.
+  assert.equal(R.freeLabel(bundle,R.usage(state,bundle).free),'3 von 5 Nutzungen frei');
+  const selection=K.mapVenues.selection;
+  K.mapVenues.selection=(v,choices)=>{
+    const found=selection(v);
+    if(!found.city)return {};
+    const country=choices.find(c=>c.id===found.country.id);
+    return {country,city:country?.cities.find(c=>c.id===found.city.id)};
+  };
+  K.views={};K.afterRender=[];K.bindRowSort=()=>{};K.ui={icon:()=>'',showTitle:s=>s.type,showSub:()=>''};
+  K.store={state};
+  m.titles=[];m.show=k=>m.shows.find(s=>s.key===k);
+  for(const s of m.shows) state.shows[s.key].matches=[];
+  ctx.document={addEventListener(){}};
+  vm.runInContext(fs.readFileSync(__dirname+'/../app/js/shows.js','utf8'),ctx);
+  const html=s=>K.views.shows.render(m,{show:s.key,editShow:s.key});
+  assert.match(html(b),/data-rental-availability> 3 von 5 Nutzungen frei · hier reserviert/);
+  assert.match(html(c),/3 von 5 Nutzungen frei/);
+  assert.doesNotMatch(html(c),/data-rental-availability>/);
+  R.assign(state,b,home);b.venue=home;
+  assert.match(html(b),/data-rental-availability> Heimathalle · immer verfügbar/);
+  assert.match(html(c),/4 von 5 Nutzungen frei/);
+  m.currentShow=b.key;m.curDate=b.date;
+  const fixed=R.sign(state,R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:venue.halle,showKey:c.key},m),m);
+  assert.match(html(c),/data-rental-availability> Nur für diese Show gültig · März, Woche 4 · hier reserviert/);
+  assert.doesNotMatch(html(b),/Nur für diese Show gültig/);
+  assert.ok(R.possible(state,c,venue).some(d=>d.id===fixed.id));
 });

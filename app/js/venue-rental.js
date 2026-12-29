@@ -64,7 +64,7 @@
         const sameDate = show && ['year','month','day'].every(k => show.date[k] === d.date[k]);
         const status = used ? 'Abgerechnet' : !sameDate || show.ended ? 'Termin nicht mehr verfügbar' : reserved ? 'Reserviert' : 'Verfügbar';
         const description = d.mode === 'fixed' ? `${esc(fullDate(d.date))}<br><small>${esc(status)}</small>`
-          : `${free} von ${d.count} Nutzungen frei${used || reserved ? `<br><small>${reserved} reserviert · ${used} abgerechnet</small>` : ''}`;
+          : `${R().freeLabel(d, free)}${used || reserved ? `<br><small>${reserved} reserviert · ${used} abgerechnet</small>` : ''}`;
         return `<tr><td>${esc(d.venue.stadt)}<br><small>${esc(d.venue.land)}</small></td><td>${esc(d.hallName)}</td>
           <td class="num">${eur(d.price)}</td><td>${description}</td><td>${terms(d)}</td></tr>`;
       }).join('')}</tbody></table></div>`;
