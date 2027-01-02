@@ -219,7 +219,7 @@ window.KHW = window.KHW || {};
             <dt>Vertrag</dt><dd>${esc(durLabel(d.duration))}</dd>
             <dt>Kaderstufe</dt><dd>${w && w.status ? u.tier(w.status) + esc(w.status) : '–'}</dd>
             <dt>Karriere Status</dt><dd>${w?esc(K.career.label(w)):'–'}</dd>
-            <dt>Momentum</dt><dd>${w && K.momentum ? `<b class="momentum-value">${K.momentum.signed(w.momentum || 0)}</b><br><small>${esc(K.momentum.label(w.momentum || 0))}</small>` : '–'}</dd>
+            <dt>Momentum</dt><dd>${w && K.momentum ? `${esc(K.momentum.signed(w.momentum || 0))}<br>${esc(K.momentum.label(w.momentum || 0))}` : '–'}</dd>
             <dt>Gehalt</dt><dd>${live || d.accepted ? eur(d.price) : '–'}</dd>
             <dt>Kontostand</dt><dd>${eur(m.finance.balance)}</dd>
           </dl></div></section>

@@ -134,7 +134,7 @@ window.KHW = window.KHW || {};
     // Im Admin-Modus ist der Name direkt bearbeitbar (Enter oder Feld verlassen = umbenennen, Esc = zurück).
     ['name', 'Name', w => `<div class="rname">${avatar(w)}${K.admin && K.admin.on
       ? `<input class="cell-in name-in" data-wname="${esc(w.name)}" id="wname-${esc(w.name.replace(/[^\w]/g, '_'))}" value="${esc(w.name)}" autocomplete="off" spellcheck="false" title="Admin: umbenennen">`
-      : `<b>${esc(w.name)}</b>`}${w.injury ? `<span class="ms sm hurt" title="${esc(w.injury)}">healing</span>` : ''}</div>`],
+      : `<b>${esc(w.name)}</b>`}${w.injury ? `<span class="ms sm hurt" title="${esc(w.injury)}">healing</span>` : ''}${K.rosterLifecycle?.isKhw(w) ? `<button type="button" class="btn icon db-release" data-release-w="${esc(w.name)}" title="${esc(w.name)} entlassen" aria-label="Wrestler ${esc(w.name)} entlassen">${icon('person_remove')}</button>` : ''}</div>`],
     ['age', 'Alter', w => `<input type="number" min="1" max="120" step="1" class="cell-in" style="width:65px;min-width:55px;text-align:right" data-wage="${esc(w.name)}" aria-label="Alter: ${esc(w.name)}" value="${esc(w.age ?? '')}" placeholder="–" title="Spielalter bearbeiten">`, 'num'],
     ['hometown', 'Heimatort', w => `<input class="cell-in" style="min-width:120px" data-whome="${esc(w.name)}" aria-label="Heimatort: ${esc(w.name)}" value="${esc(w.hometown || '')}" placeholder="–" title="Heimatort bearbeiten">`],
     ['show', 'Show', w => showChip(w.show)],
@@ -210,8 +210,8 @@ window.KHW = window.KHW || {};
           <span class="count">${rows.length} von ${m.roster.length}</span>
           ${admin && K.views.rosterpflege ? `<a class="btn tonal" href="#rosterpflege">${icon('fact_check')}Datenpflege</a>` : ''}
           <button class="btn tonal" data-addw>${icon('person_add')}Wrestler aufnehmen</button></div>
-        <p class="hint">Spalten lassen sich am Spaltenkopf an eine andere Stelle ziehen. Ein Klick sortiert.${moved ? ' <a class="btn text" data-set="rcols" data-value="">Reihenfolge zurücksetzen</a>' : ''}${admin ? ` <span class="admin-note">${icon('shield_person')} Admin: alle Felder sichtbar. Ein Klick auf eine Zeile öffnet die Kartei zum Bearbeiten.</span>` : ''}</p>
-        <div class="table-wrap"><table class="table hover db"><thead><tr>${cols.map(c =>
+        <p class="hint">Spalten lassen sich am Spaltenkopf an eine andere Stelle ziehen. Ein Klick sortiert. ${icon('person_remove')} neben dem Wrestlernamen: Wrestler entlassen.${moved ? ' <a class="btn text" data-set="rcols" data-value="">Reihenfolge zurücksetzen</a>' : ''}${admin ? ` <span class="admin-note">${icon('shield_person')} Admin: alle Felder sichtbar. Ein Klick auf eine Zeile öffnet die Kartei zum Bearbeiten.</span>` : ''}</p>
+        <div class="table-wrap roster-table-wrap"><table class="table hover db"><thead><tr>${cols.map(c =>
           `<th class="sort ${c[3] || ''}" data-sort="${c[0]}" data-col="${c[0]}" draggable="true">${c[1]}${sk === c[0] ? icon(dir > 0 ? 'arrow_drop_up' : 'arrow_drop_down') : ''}</th>`).join('')}</tr></thead>
         <tbody>${rows.map(w => `<tr data-wrestler="${esc(w.name)}">${cols.map(c => `<td class="${c[3] || ''}">${c[2](w)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     },
@@ -628,7 +628,6 @@ window.KHW = window.KHW || {};
       ${w.injury ? `<a class="chip hurt-chip big" href="#injuries" title="Zur Seite Verletzte">${icon('healing')}${esc(w.injury)}${K.doctorCost ? ` · Behandlung ${eur(typeof w.injuryCost === 'number' ? w.injuryCost : K.doctorCost(m), true)}` : ''}</a>` : ''}
       ${scopeSwitch(m, rec)}${statKpis(K.elo(w.elo), 'ELO', rec)}${momentumCurve(w)}${w.eloHist?.length>=2?`<details class="more"><summary>Elo-Verlauf</summary>${eloCurve(w.eloHist)}</details>`:''}
       ${kv([['Alter', w.age == null ? '–' : w.age+' Jahre'], ['Heimatort', w.hometown], ['Karriere Status', K.career.label(w)], ['Kaderstufe', w.status], ['Gimmick', w.gimmick], ['Teams', (w.teams || []).map(wl).join(', '), true], ['Stable', w.stable], ['Storyline', w.storyline], ['Vertragsende', w.contractEnd], ['Besonderheiten', w.notes], ['Anmerkung / Musik', w.music]])}
-      ${K.rosterLifecycle?.isKhw(w)?`<div class="actions"><button class="btn tonal" data-release-w="${esc(w.name)}">${icon('person_remove')}Wrestler entlassen</button></div>`:''}
       <h4 class="section">Matches${rec.all ? '' : ` <small>Jahr ${m.curYear}</small>`}</h4>${hist ? `<table class="table slim">${hist}</table>` : empty(rec.all ? 'Noch keine Auftritte auf der Card.' : `In Jahr ${m.curYear} noch keine Auftritte.`)}`;
   };
 

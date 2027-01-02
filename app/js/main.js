@@ -254,8 +254,8 @@
     else if (e.target.closest('#search-hits a')) { closeSearch(); $('#search').value = ''; }
     const lay = e.target.closest('[data-layout]');
     if (lay) { state.layouts[state.view] = lay.dataset.layout; store.set('khw-layout-' + state.view, lay.dataset.layout); render(); return; }
-    // Eingabefelder in einer anklickbaren Zeile (z. B. Besonderheiten in der Datenbank) öffnen nicht die Kartei.
-    if (e.target.closest('textarea, input, select') && e.target.closest('[data-wrestler]')) return;
+    // Eingabefelder und Entlassen-Aktion in einer anklickbaren Datenbank-Zeile öffnen nicht die Kartei.
+    if (e.target.closest('textarea, input, select, [data-release-w]') && e.target.closest('[data-wrestler]')) return;
     // Das innerste anklickbare Element entscheidet (z. B. ein Name innerhalb einer anklickbaren Show-Karte).
     const hit = e.target.closest('[data-wrestler], [data-team], [data-set][data-value], [data-sort]');
     if (!hit || !model) return;
