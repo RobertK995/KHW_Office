@@ -291,7 +291,7 @@ window.KHW = window.KHW || {};
         // KHW-Debüt
         if (!stats) {
           facts.push({
-            text:      `${wrestler} gibt heute sein KHW-Debüt.`,
+            text:      `${wrestler} feiert heute das KHW-Debüt.`,
             score:     8 + mainBonus,
             wrestlers: [wrestler],
           });
@@ -301,7 +301,7 @@ window.KHW = window.KHW || {};
         // Format-Debüt
         if (!stats.lastByType[showType]) {
           facts.push({
-            text:      `${wrestler} gibt heute sein ${currentShow.seriesLabel || showType}-Debüt — bisher nur bei anderen KHW-Formaten aktiv.`,
+            text:      `${wrestler} feiert heute das ${currentShow.seriesLabel || showType}-Debüt — bisher nur bei anderen KHW-Formaten aktiv.`,
             score:     6 + mainBonus,
             wrestlers: [wrestler],
           });
@@ -320,7 +320,7 @@ window.KHW = window.KHW || {};
           if (stats.lastPastWinStreak) {
             const label = showRef(stats.lastPastWinStreak.startShow, currentShow);
             facts.push({
-              text:      `${wrestler} hat aktuell ${stats.winStreak} Siege in Folge — zuletzt bei ${label} stand er auf einer ähnlichen Serie (${stats.lastPastWinStreak.length} in Folge).`,
+              text:      `${wrestler} hat aktuell ${stats.winStreak} Siege in Folge — zuletzt bei ${label} gab es eine ähnliche Serie (${stats.lastPastWinStreak.length} in Folge).`,
               score:     stats.winStreak * 1.6 + mainBonus - 1,
               wrestlers: [wrestler],
             });
@@ -337,7 +337,7 @@ window.KHW = window.KHW || {};
           } else if (sRank === 1) {
             const [ln, ls] = winStreakRanking[0];
             facts.push({
-              text:      `${wrestler} hat ${stats.winStreak} Siege in Folge — nur ${ln} liegt mit ${ls.winStreak} noch vor ihm.`,
+              text:      `${wrestler} hat ${stats.winStreak} Siege in Folge — nur ${ln} liegt mit ${ls.winStreak} noch davor.`,
               score:     stats.winStreak * 2.3 + mainBonus,
               wrestlers: [wrestler],
             });
@@ -356,7 +356,7 @@ window.KHW = window.KHW || {};
           if (stats.lastPastLossStreak) {
             const label = showRef(stats.lastPastLossStreak.startShow, currentShow);
             facts.push({
-              text:      `${wrestler} hat aktuell ${stats.loseStreak} Niederlagen in Folge — zuletzt bei ${label} stand er auf einer ähnlichen Negativserie (${stats.lastPastLossStreak.length} in Folge).`,
+              text:      `${wrestler} hat aktuell ${stats.loseStreak} Niederlagen in Folge — zuletzt bei ${label} gab es eine ähnliche Negativserie (${stats.lastPastLossStreak.length} in Folge).`,
               score:     stats.loseStreak * 1.4 + mainBonus - 1,
               wrestlers: [wrestler],
             });
@@ -368,7 +368,7 @@ window.KHW = window.KHW || {};
           const wRank = totalWinsRanking.findIndex(([n]) => n === wrestler);
           if (wRank === 0) {
             facts.push({
-              text:      `${wrestler} hat in diesem Jahr ${stats.totalWins} Matches gewonnen — mehr als jeder andere im Roster.`,
+              text:      `${wrestler} hat in diesem Jahr ${stats.totalWins} Matches gewonnen — mehr als alle anderen im Roster.`,
               score:     stats.totalWins * 1.5 + mainBonus,
               wrestlers: [wrestler],
             });

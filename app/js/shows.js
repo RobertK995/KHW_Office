@@ -92,10 +92,21 @@ window.KHW = window.KHW || {};
       const champPeople = holder ? (m.byName.has(holder) ? [m.byName.get(holder)] : (K.teamMembers(m, holder) || []).map(n => m.byName.get(n))) : [];
       const champ = holder && champPeople.length && champPeople.every(fit) && !used.has(holder) && champPeople.every(w => !used.has(w.name)) ? holder : null;
       if (holder && !champ) return { error: `Champion ${holder} ist schon eingeplant, verletzt, nicht verfügbar oder ohne Vertrag.` };
-      const g = champ && m.byName.get(champ) ? m.byName.get(champ).gender : /female|women|frau/i.test(x.title) ? 'w' : 'm';
-      const ranked = sides.filter(n => n !== champ && (!m.byName.get(n) || m.byName.get(n).gender === g)).sort((a, b) => rating(b) - rating(a));
-      if (champ && ranked.length) return { names: [champ, ranked[0]], reason: `Titelchance: ${ranked[0]} ist der Bestplatzierte (ELO ${elo(ranked[0])}) und fordert ${champ} heraus` };
-      if (!holder && ranked.length > 1) return { names: ranked.slice(0, 2), reason: 'Titel vakant: die zwei Bestplatzierten kämpfen um den Gürtel' };
+      // Das Regelwerk ist maßgeblich; insbesondere „King of the Kingdom“ ist ein Frauentitel.
+      const configured = Object.values(K.conf.get('titles')?.main || {}).flatMap(t => ['m','w'].filter(g=>t?.[g]===x.title));
+      const unique = [...new Set(configured)];
+      const holderGender = m.byName.get(champ)?.gender;
+      const named = /female|women|frau/i.test(x.title) ? 'w' : /male|(?:^|\W)men(?:$|\W)|männer/i.test(x.title) ? 'm' : '';
+      const g = unique.length === 1 ? unique[0] : holderGender || named || '';
+      const ranked = sides.filter(n => n !== champ && (!m.byName.get(n) || !g || m.byName.get(n).gender === g)).sort((a, b) => rating(b) - rating(a));
+      if (champ && ranked.length && (tag || !g || !m.byName.has(champ) || holderGender === g)) return { names: [champ, ranked[0]], reason: `Titelchance: ${ranked[0]} führt das Feld an (ELO ${elo(ranked[0])}) und fordert ${champ} heraus` };
+      if (!holder && ranked.length > 1) {
+        for(const [i,a] of ranked.entries()) {
+          const b=ranked.slice(i+1).find(n=>tag || m.byName.get(a)?.gender===m.byName.get(n)?.gender);
+          if(b)return { names: [a,b], reason: 'Titel vakant: die zwei Bestplatzierten kämpfen um den Gürtel' };
+        }
+      }
+      return { error: 'Keine passende Titelpaarung verfügbar.' };
     }
 
     const cands = [];
@@ -122,7 +133,7 @@ window.KHW = window.KHW || {};
       // Ein gemeinsamer Elo-Faktor, mit passender Begründung, niemals doppelt gewertet.
       const gap=Math.abs(rating(a)-rating(b));
       const step=!tag&&wa&&wb&&Math.abs(K.STATUS.indexOf(wa.status)-K.STATUS.indexOf(wb.status))>=2&&gap<120;
-      if(step || (!e&&gap<60)) { score+=1; why.push(step?'Bewährungsprobe: Aufsteiger trifft auf Etablierten':`noch nie gegeneinander, ELO fast gleich (${elo(a)} / ${elo(b)})`); }
+      if(step || (!e&&gap<60)) { score+=1; why.push(step?'Bewährungsprobe: Duell unterschiedlicher Kaderstufen':`noch nie gegeneinander, ELO fast gleich (${elo(a)} / ${elo(b)})`); }
       const heat=n=>m.byName.has(n)?(m.byName.get(n).momentum||0):((K.teamMembers(m,n)||[]).map(p=>m.byName.get(p)?.momentum||0).reduce((a,b)=>a+b,0)/Math.max(1,(K.teamMembers(m,n)||[]).length));
       const ma=heat(a),mb=heat(b), hot=Math.max(ma,mb);
       if(hot>=20){score+=Math.min(3,hot*0.03);why.push(`${hot===ma?a:b} ist im Aufwind (Momentum ${K.momentum?.signed(Math.round(hot))||'+'+Math.round(hot)})`);}
@@ -510,7 +521,7 @@ window.KHW = window.KHW || {};
     if (!b.rows) return `<div class="bet-box"><b>${u.icon('casino')}Wette</b><p class="hint">${esc(b.text)}</p></div>`;
     return `<div class="bet-box"><b>${u.icon('casino')}Wette · ${esc(b.list)}</b>
       <table class="table slim"><thead><tr><th>Teilnehmer</th><th class="num">Rang</th><th class="num">Quote</th><th class="num">Gewinn, falls Sieger</th></tr></thead><tbody>${b.rows.map(r =>
-        `<tr class="${wins.includes(r.name) ? 'picked' : ''}"><td>${u.wl(r.name)}${wins.includes(r.name) ? ' <small>(eingetragener Sieger)</small>' : ''}</td><td class="num">${fmt(r.rank)}</td><td class="num">${fmt(r.quote, 1)} %</td><td class="num">${r.range ? `${eur(r.range[0], true)} – ${eur(r.range[1], true)}` : '–'}</td></tr>`).join('')}</tbody></table>
+        `<tr class="${wins.includes(r.name) ? 'picked' : ''}"><td>${u.wl(r.name)}${wins.includes(r.name) ? ' <small>(Sieg eingetragen)</small>' : ''}</td><td class="num">${fmt(r.rank)}</td><td class="num">${fmt(r.quote, 1)} %</td><td class="num">${r.range ? `${eur(r.range[0], true)} – ${eur(r.range[1], true)}` : '–'}</td></tr>`).join('')}</tbody></table>
       <p class="hint">Ausgezahlt wird auf den Sieger. Je kleiner seine Quote, desto mehr bringt die Wette.</p></div>`;
   }
 

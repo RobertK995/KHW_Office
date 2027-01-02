@@ -17,20 +17,21 @@ window.KHW = window.KHW || {};
   /** Simulierte Antwort (zum Testen ohne Anfragen). Erkennt grob, was verlangt ist. */
   function simulate(messages) {
     const last = messages[messages.length - 1].content;
+    const first = messages.find(m=>m.role==='user')?.content || last;
     const pick = a => a[Math.floor(Math.random() * a.length)];
     if (/Vertragsverhandlung/.test(last)) {
       const tag = /\[Bedingungen/.test(last) ? '\n[Bedingungen: eigene Garderobe mit Spiegel; Einzug mit Pyro bei jedem Auftritt]' : '';
-      if (/bricht die Verhandlung/.test(last)) return '[Simulation] „Wisst ihr was? Ich hab bessere Angebote auf dem Anrufbeantworter als euren Witz hier.“ Er schiebt den Stuhl zurück und geht.';
+      if (/bricht die Verhandlung/.test(last)) return '[Simulation] „Wisst ihr was? Ich hab bessere Angebote auf dem Anrufbeantworter als euren Witz hier.“ Ein Stuhl wird zurückgeschoben, das Gespräch ist beendet.';
       if (/lehnt ab und besteht/.test(last)) return '[Simulation] „Süß, wirklich. Aber mein Preis steht – nehmt ihn oder lasst es.“';
-      return '[Simulation] „Na gut, ihr Geier. Aber dann will ich auch, dass alle sehen, wer hier der Star ist.“ Er streckt die Hand über den Tisch.' + tag;
+      return '[Simulation] „Na gut, ihr Geier. Aber dann will ich auch, dass alle sehen, wer hier der Star ist.“ Eine Hand wird über den Tisch gestreckt.' + tag;
     }
     if (/Kurzmeldung/.test(last)) return pick([
       '[Simulation] Exklusiv: Augenzeugen berichten von einem Streit am Buffet, der in einem Kartoffelsalat-Tornado endete. KHW schweigt, die Fans jubeln.',
       '[Simulation] Ein anonymer Insider will wissen, dass hinter den Kulissen gewaltig etwas brodelt. Mehr dazu, sobald wir es uns ausgedacht haben.',
     ]);
-    if (/Szene|Treffen/.test(last) && !/Antwortmail/.test(last)) return pick([
-      '[Simulation] Er lehnt lässig an der Theke, ein halb leeres Kölsch in der Hand, und mustert euch. „Ihr wisst, warum ich hier bin.“ Hinter ihm verstummt die ganze Bar.\n[Probe: Charisma, Wahrnehmung]',
-      '[Simulation] Die Tür fliegt auf, er stürmt herein und knallt einen Stapel Fotos auf den Tisch. „Erklärt mir das. Sofort.“\n[Probe: Täuschung]',
+    if (/Szene: Treffen|Knight & Hustler treffen/i.test(first) && !/Antwortmail/i.test(last)) return pick([
+      '[Simulation] An der Theke, ein halb leeres Kölsch in der Hand: ein prüfender Blick. „Ihr wisst, warum ich hier bin.“ Die ganze Bar verstummt.\n[Probe: Charisma, Wahrnehmung]',
+      '[Simulation] Die Tür fliegt auf, ein Stapel Fotos landet mit einem Knall auf dem Tisch. „Erklärt mir das. Sofort.“\n[Probe: Täuschung]',
     ]);
     return pick([
       '[Simulation] Liebe Bosse, ich sage es, wie es ist: So geht das nicht weiter. Ich brauche mehr Sendezeit oder ich erzähle der Presse, was im Büro wirklich passiert. Was bietet ihr mir?\n[Probe: Charisma]',

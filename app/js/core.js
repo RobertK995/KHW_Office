@@ -39,6 +39,18 @@ window.KHW = window.KHW || {};
     normalize(w) { w.careerStatus=careerBase(w); if(retirementMarker(w.promotion))w.promotion=''; return w; },
   };
 
+  // Geschlecht ausschließlich aus der Datenbank, niemals aus Namen oder Rollen ableiten.
+  K.genderLabel = w => w?.gender === 'w' ? 'weiblich' : w?.gender === 'm' ? 'männlich' : 'unbekannt';
+  K.genderRule = 'Verwende für genannte Wrestler ausschließlich das angegebene Datenbank-Geschlecht und passende Pronomen. Bei unbekanntem Geschlecht oder nicht eindeutig zugeordneten Personen neutral formulieren (Name/Rolle); bei Gruppen Plural. Nicht aus Namen oder Rollen schließen.';
+  K.genderContext = (m, ...parts) => {
+    const text=parts.flat(Infinity).filter(Boolean).join(' ');
+    const names=new Set();
+    const hasName=n=>n && new RegExp('(^|[^\\p{L}\\p{N}_])'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^\\p{L}\\p{N}_])','u').test(text);
+    for(const w of m.roster||[]) if(hasName(w.name))names.add(w.name);
+    for(const t of m.teams||[])if(hasName(t.name))for(const n of t.members||[])if(m.byName.has(n))names.add(n);
+    return names.size ? 'Datenbank-Geschlecht: '+[...names].map(n=>n+' = '+K.genderLabel(m.byName.get(n))).join('; ')+'.' : '';
+  };
+
   /** Spielalter: ganze Jahre; unbekannt bleibt null. */
   K.ageValue = value => {
     const t=String(value ?? '').trim();

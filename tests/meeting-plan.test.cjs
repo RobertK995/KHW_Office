@@ -12,7 +12,7 @@ function fixture() {
   const automatic = { id: 'auto', kind: 'meet', turns: [] };
   const K = { views: {}, NAV: [], store: { state: { inbox: [meeting, mail, automatic] } }, model: { shows: [first, later], dueShow: first } };
   const ctx=vm.createContext({window:{KHW:K}, document:{addEventListener(){}}, localStorage:{ getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v) }});
-  vm.runInContext(fs.readFileSync(__dirname+'/../app/js/inbox.js','utf8'),ctx);
+  for(const name of ['core','inbox']) vm.runInContext(fs.readFileSync(__dirname+'/../app/js/'+name+'.js','utf8'),ctx);
   return {K, meeting, later, first, values};
 }
 

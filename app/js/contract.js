@@ -42,10 +42,10 @@ window.KHW = window.KHW || {};
   function aiMessages(m, d) {
     const w = m.byName.get(d.person) || {}, a = d.answer, name = d.person;
     const mem = ((K.store.state.memory || {})[name] || []).slice(-2).map(x => x.text).join('; ');
-    const who = [w.status, K.career?.label(w), w.show ? 'bei ' + w.show : w.promotion ? 'bei ' + w.promotion : 'ohne Liga', w.alignment, w.gimmick ? 'Gimmick ' + w.gimmick : '',
+    const who = ['Geschlecht '+K.genderLabel(w), w.status, K.career?.label(w), w.show ? 'bei ' + w.show : w.promotion ? 'bei ' + w.promotion : 'ohne Liga', w.alignment, w.gimmick ? 'Gimmick ' + w.gimmick : '',
       w.notes ? 'Besonderheiten: ' + w.notes : '', mem ? 'erinnert sich: ' + mem : ''].filter(Boolean).join(', ');
     const dur = d.duration === 'Einmalig' ? 'einen einmaligen Auftritt' : `${d.duration} Monate`;
-    const sie = String(w.gender || '').toLowerCase() === 'w', er = sie ? 'sie' : 'er', Er = sie ? 'Sie' : 'Er';
+    const er = w.gender==='w' ? 'sie' : w.gender==='m' ? 'er' : name, Er = w.gender==='w' ? 'Sie' : w.gender==='m' ? 'Er' : name;
     const e = x => `${fmt(Math.round(x))} €`;   // ganze Euro (spart Token)
     const outcome = {
       abbruch: `${Er} bricht die Verhandlung verärgert ab, alle Angebote sind vom Tisch.`,
@@ -55,6 +55,7 @@ window.KHW = window.KHW || {};
     }[a.outcome];
     const used = (a.results || []).map(r => `${r.name} (${r.result})`).join(', ');
     const user = [`Vertragsverhandlung mit ${name}: ${who}.`,
+      K.genderContext(m,name,d.demands,d.alt?.concession,d.proposal),
       K.momentum?.context(m,w),
       `Angebot 1: ${e(d.price)} für ${dur} bei ${d.show}${(d.demands || []).length ? `; ${er} fordert ${d.demands.join('; ')}` : ''}.`,
       d.alt ? `Angebot 2: ${e(d.alt.price)}, dafür bietet ${er} ${C().correctConcession(d.alt.concession)}.` : '',
@@ -62,9 +63,9 @@ window.KHW = window.KHW || {};
       d.counterPrice ? `Ihr Gegenangebot beim Gehalt: ${e(d.counterPrice)}.` : '',
       used ? `Eingesetzt: ${used}.` : '',
       `Der Ausgang steht fest: ${outcome}`,
-      `Schreibe nur ${sie ? 'ihre' : 'seine'} Antwort in wörtlicher Rede.${d.neg ? ' Letzte Zeile: [Bedingungen: die vereinbarten Bedingungen knapp, mit ; getrennt, ohne Gehalt, oder „keine“]' : ''}`,
+      `Schreibe nur die Antwort von ${name} in wörtlicher Rede.${d.neg ? ' Letzte Zeile: [Bedingungen: die vereinbarten Bedingungen knapp, mit ; getrennt, ohne Gehalt, oder „keine“]' : ''}`,
     ].filter(Boolean).join('\n');
-    return [{ role: 'system', content: `${worldRules()} ${K.momentum?.promptRule || ""} Du sprichst als ${name}, höchstens ${CC().aiSentences} Sätze.` }, { role: 'user', content: user }];
+    return [{ role: 'system', content: `${worldRules()} ${K.momentum?.promptRule || ""} ${K.genderRule} Du sprichst als ${name}, höchstens ${CC().aiSentences} Sätze.` }, { role: 'user', content: user }];
   }
 
   async function aiAnswer(person) {
