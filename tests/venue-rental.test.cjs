@@ -416,3 +416,23 @@ test('Card editor uses the contract overview wording and distinguishes reserved,
   assert.doesNotMatch(html(b),/Nur für diese Show gültig/);
   assert.ok(R.possible(state,c,venue).some(d=>d.id===fixed.id));
 });
+
+test('replacement date renders on its own line in offer and signed archive without altering terms', () => {
+  const {K,R,state,m,a,venue}=fixture();
+  K.conf.edit('venueRental', x => { x.delayChance=100; });
+  K.idbDrawSlot=()=>({text:'Die Halle ist <belegt>.'});
+  const offer=R.quote(state,{mode:'fixed',cityId:venue.cityId,hallId:venue.halle,showKey:a.key},m);
+  state.drafts={venueRentForm:{countryId:'de',cityId:venue.cityId,hallId:venue.halle,mode:'fixed',showKey:a.key}};
+  K.store={state};
+  K.model={...m,finance:{balance:100}};
+  K.WEEKDAYS=['Mo','Di','Mi','Do','Fr','Sa','So'];
+  K.ui={icon:String,empty:String,showTitle:s=>s.type,card:(_t,body)=>body,resChip:String,thread:()=>''};
+  vm.runInContext(fs.readFileSync(__dirname+'/../app/js/venue-rental.js','utf8'),vm.createContext({window:{KHW:K},document:{addEventListener(){}}}));
+  const before=JSON.stringify(offer.terms);
+  const pattern=/Die Halle ist &lt;belegt&gt;\.<br>Ersatztermin: März, Woche 3\.<br>Angefragt:/;
+  assert.match(K.renderVenueRental(K.model),pattern);
+  R.sign(state,offer,m);
+  const rendered=K.renderVenueRental(K.model);
+  assert.match(rendered,/<td>Die Halle ist &lt;belegt&gt;\.<br>Ersatztermin: März, Woche 3\.<br>Angefragt:/);
+  assert.equal(JSON.stringify(offer.terms),before);
+});

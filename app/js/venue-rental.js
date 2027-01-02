@@ -45,7 +45,7 @@
   const step = (no, title, body) => `<div class="form-step"><h4><b>${no}</b>${esc(title)}</h4>${body}</div>`;
   const select = (name, label, values, active) => `<label class="ro"><span>${esc(label)}</span><select class="field" data-vrent-field="${name}" ${values.length ? '' : 'disabled'}>
     <option value="" disabled hidden ${values.some(([id]) => String(id) === String(active)) ? '' : 'selected'}>Bitte wählen</option>${values.map(([id,text]) => `<option value="${esc(id)}" ${String(id) === String(active) ? 'selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
-  const terms = d => d.terms.length ? d.terms.map(esc).join('<br>') : '<span class="muted">Keine zusätzlichen Bedingungen</span>';
+  const terms = d => d.terms.length ? d.terms.flatMap(t => String(t).split(/\s+(?=Ersatztermin:)/i)).map(esc).join('<br>') : '<span class="muted">Keine zusätzlichen Bedingungen</span>';
   const ro = (label,html) => `<label class="ro"><span>${esc(label)}</span><div class="ro-box">${html}</div></label>`;
   const offerDetails = (d,actions='') => `<div class="offer"><div class="offer-h"><small class="sub">Angebot</small>${d.accepted?'<span class="chip accent">angenommen</span>':''}</div>
     <div class="form-row one-two">${ro('Preis pro Show',`<b>${eur(d.price)}</b>`)}${ro('Bedingungen',d.terms.length?terms(d):'Die Hallenleitung verlangt keine Besonderheiten.')}</div>
