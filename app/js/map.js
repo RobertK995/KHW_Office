@@ -295,13 +295,13 @@
       K.rebuild(); // Stand kann während des Dialogs von einem anderen Gerät aktualisiert worden sein.
       const next = countries[countries.findIndex(c => c.id === (t.group.country || 'de')) + 1];
       const nextWasOpen = next && countryOpen(next.id);
-      const result = rules.attempt(t.group, t.id, titleOf(t), K.model, quote, groupName(t.group));
+      const result = await rules.attempt(t.group, t.id, titleOf(t), K.model, quote, groupName(t.group));
       if (result.error) { K.toast(result.error); return; }
       K.rebuild();
       if (result.outcome === 'failure') K.toast('Absage. Keine Mail.');
       else if (next && !nextWasOpen && countryOpen(next.id)) K.toast(`${displayName(next.id, next.name)} ist jetzt verfügbar. Neue Map-Mail im Postfach.`);
       else K.toast('Neue Map-Mail im Postfach.');
-    } finally { asking = false; }
+    } catch(err){K.toast(err.message);K.rebuild();} finally { asking = false; }
   }
 
   async function completeQuest(el) {

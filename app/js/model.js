@@ -41,6 +41,8 @@ window.KHW = window.KHW || {};
     m.seasons = { TryOut: S.Weeklies.n('I4'), Lucky7: S.Weeklies.n('W4') };
     m.roster = buildRoster(S.Datenbank, m);
     if (K.store) K.store.patchRoster(m.roster);   // Änderungen und neu aufgenommene Wrestler aus dem Klickdummy
+    m.roster = m.roster.filter(w => !w.deleted);
+    m.roster.forEach(K.career.normalize);   // Legacy-Kategorie wird abgeleitet, alter Spielstand bleibt unverändert
     m.byName = new Map(m.roster.map(w => [w.name, w]));
     contracts(m);   // Vertragsende mit Jahr, wer gerade einen Vertrag hat
     m.roster.forEach(w => { w.ageBase = K.ageValue(w.age); w.age = K.ageAtYear(w.ageBase,w.ageYear,m.curYear); });
@@ -48,6 +50,7 @@ window.KHW = window.KHW || {};
     buildGroups(m);   // Teams und Stables (eigene Listen, ein Wrestler kann in mehreren Teams sein)
     m.roster.forEach(w => { w.titles = titlesOf(m.titles, w); });
     m.curWeek = K.weekIdx(m.curDate);
+    if (K.momentum) K.momentum.apply(m);
     buildStorylines(m, m.storySheet);   // nach den Teams: genannte Teams/Stables bringen ihre Mitglieder mit
     m.ranking = buildRanking(m, S.Ranking);
     m.shows = buildShows(S.Card, m);
@@ -141,8 +144,8 @@ window.KHW = window.KHW || {};
   function buildGroups(m) {
     const own = K.store && K.store.state.groups;
     const g = own && Array.isArray(own.teams) ? JSON.parse(JSON.stringify(own)) : K.groupsFromSheet(m.roster);
-    g.teams.forEach(t => { t.members = t.members.map(K.rn); });
-    (g.stables || []).forEach(s => { s.members = s.members.map(K.rn); });
+    g.teams.forEach(t => { t.members = t.members.map(K.rn).filter(n=>!K.store?.state.wrestlers[n]?.deleted); });
+    (g.stables || []).forEach(s => { s.members = s.members.map(K.rn).filter(n=>!K.store?.state.wrestlers[n]?.deleted); });
     m.teams = g.teams.filter(t => t.members.length);
     m.stables = (g.stables || []).filter(s => s.members.length);
     m.teamByName = new Map(m.teams.map(t => [t.name, t]));
@@ -285,6 +288,8 @@ window.KHW = window.KHW || {};
       // Nur Shows der KHW zählen (TryOut, Lucky7, eigene Reihen). Shows anderer Ligen (z. B. BlackAce) fallen weg.
       if (w.show && !khwShows.includes(w.show)) w.show = '';
       splitInjury(w);
+      // Vor Spielstands-Overrides festhalten, falls ein alter Karriere-beendet-Eintrag bereits manuell als verfügbar markiert wurde.
+      w.legacyRetired = K.career.retirementMarker(w.promotion) || K.career.retirementMarker(w.unavailable) || K.career.retirementMarker(w.injury);
       w.titles = titlesOf(m.titles, w);
       w.storyline = '';   // wird nach den Storylines gesetzt (buildStorylines)
       list.push(w);

@@ -170,6 +170,7 @@ window.KHW = window.KHW || {};
     try {
       await K.store.venueTransaction(st => {
         const actual = { ...s, venue: st.shows[key]?.venue || s.venue };
+        if (st.shows[key]?.ended) throw new Error("Die Show wurde bereits abgerechnet.");
         K.venueRental.consume(st, actual, lease);
         const base = st.shows[key] && st.shows[key].matches ? st.shows[key] : { matches: s.matches.map(mt => ({ type: mt.type, winner: mt.winner, loser: mt.loser, extra: mt.extra, storyline: mt.storyline, stars: mt.stars === null ? '' : mt.stars, bet: mt.bet, notes: mt.notes, marks: mt.marks, title: mt.title })), venue: s.venue, name: s.name };
         titles.filter(c => !c.defended).forEach(c => { st.titles[c.title] = (st.titles[c.title] || []).concat({ holder: c.to, show: key }); });
@@ -193,12 +194,18 @@ window.KHW = window.KHW || {};
           hist.push([wk, Math.round(c.to * 10) / 10, key]);
           st.wrestlers[c.name] = Object.assign({}, prev, { elo: c.to, eloHist: hist.slice(-80) });
         });
+        // Momentum und Wochenabschluss sind Teil derselben transaktionalen Abrechnung.
+        const closeWeek = !m.shows.some(x => !x.ended && x.key !== s.key && K.weekIdx(x.date) === wk);
+        K.momentum?.settle(st,m,s,elo,closeWeek);
         // Zeiger auf die aktuelle Show weiterrücken, auch über das Jahresende hinaus (Jahr 5, 6 …)
         const cur = m.show(m.currentShow);
         if (isRegular(s) && (!cur || s.sortKey >= cur.sortKey)) st.game.currentShow = nextRegular(m, s);
+        // Beim Wechsel in den Folgemonat den letzten KHW-Wert einfrieren; externe Ziehung erst in der Folgewoche.
+        const nextAbs = K.absMonth(K.keyDate(st.game.currentShow || m.currentShow));
+        if(nextAbs > m.curAbs) for(const w of m.roster) if(w.contracted && !w.onceContract && w.contractEndAbs != null && w.contractEndAbs < nextAbs) K.momentum?.changeMode(st,w,wk,'external');
         // Einmalige Verträge erlöschen mit dem ersten Auftritt (egal wie oft in dieser Show)
         const appeared = new Set(s.matches.flatMap(mt => K.participants(mt)).flatMap(n => (m.byName.has(n) ? [n] : (K.teamMembers(m, n) || []))));
-        appeared.forEach(n => { const w = m.byName.get(n); if (w && w.onceContract) st.wrestlers[n] = Object.assign({}, st.wrestlers[n], { onceContract: null }); });
+        appeared.forEach(n => { const w = m.byName.get(n); if (w && w.onceContract) { st.wrestlers[n] = Object.assign({}, st.wrestlers[n], { onceContract: null }); if(w.contractEndAbs === null || w.contractEndAbs < m.curAbs) K.momentum?.changeMode(st,w,wk,'external'); } });
         st.drafts.endShow = { ads: false, sponsoring: false };
         st.shows[key].venue = { ...actual.venue, labelAtClose: K.mapVenues.venueDetails(actual.venue).label };
         st.shows[key].result = { total: result.total, income: fin.income, stars: stars.total };
@@ -217,11 +224,20 @@ window.KHW = window.KHW || {};
       if (st.game.lastResult?.showKey === key) st.game.lastResult = result;
     });
     // Postfach: 0–4 neue Einträge (nur Überschriften; die KI schreibt erst beim Öffnen)
-    const fresh = K.inbox ? K.inbox.afterShow(K.model, s) : [];
+    let fresh=[],postWarning='';
+    if(K.inbox)try{fresh=await K.inbox.afterShow(K.model,s);}
+    catch(err){
+      // Only a confirmed compare conflict can be retried; an ambiguous network failure might have committed.
+      // afterShow's shared show marker also makes the batch idempotent.
+      postWarning=' · Neue Postfach-Einträge nicht bestätigt';
+      if(err.code==='KHW_STAND_CONFLICT'&&K.cloud?.status==='verbunden'&&!K.cloud.testMode){
+        try{fresh=await K.inbox.afterShow(K.model,s);postWarning='';}catch(e){/* the show itself is already booked */}
+      }
+    }
     K.rebuild();
     const kinds = { mail: 'Mail', meet: 'Termin', news: 'News' };
     const post = fresh.length ? ' · Neu: ' + Object.entries(fresh.reduce((a, x) => (a[x.kind] = (a[x.kind] || 0) + 1, a), {})).map(([k, n]) => `${n} ${kinds[k]}${n > 1 && k !== 'news' ? (k === 'mail' ? 's' : 'e') : ''}`).join(', ') : '';
-    K.toast(`${title} beendet · ${eur(result.total)} gebucht${post}`);  }
+    K.toast(`${title} beendet · ${eur(result.total)} gebucht${post}${postWarning}`);  }
 
   /* ───────────── Bedienung ───────────── */
   document.addEventListener('change', e => {

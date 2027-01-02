@@ -185,8 +185,7 @@ window.KHW = window.KHW || {};
    */
   const slotTexts = slot => {
     if (!K.idbApi) return [];
-    const ids = K.idbApi.links()[slot] || [];
-    return K.idbApi.lists().filter(l => ids.includes(l.id)).flatMap(l => l.entries.map(e => String(e.text).trim())).filter(Boolean);
+    return K.idbApi.slotEntries(slot).map(e=>String(e.text).trim()).filter(Boolean);
   };
   // Die Stufe ist die Prozentzahl (z. B. „um 25%“), sonst die erste Zahl. Andere Zahlen gehören zum Namen
   // (z. B. „Großes OutdoorStadion 2“) und müssen gleich bleiben.
@@ -312,7 +311,8 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Bedienung ───────────── */
   const slotOf = id => K.staffSlots(K.model).find(s => s.id === id);
-  document.addEventListener('click', e => {
+  const loading=new Set();
+  document.addEventListener('click', async e => {
     const b = e.target.closest('[data-staff]');
     if (!b || b.disabled || !K.model) return;
     const m = K.model, id = Number(b.dataset.id), s = slotOf(id), c = CFG(), act = b.dataset.staff;
@@ -331,8 +331,17 @@ window.KHW = window.KHW || {};
           done(`Platz ${id} freigeschaltet`);
         });
     } else if (act === 'load') {
-      save(id, Object.assign(candidate(m), { inventory: s.inventory }));
-      done();
+      if(loading.has(id))return;
+      loading.add(id);
+      const before=JSON.stringify(K.store.state.staff?.[id]||null);
+      try{
+        await K.idbCommit(st=>{
+          if(JSON.stringify(st.staff?.[id]||null)!==before)throw new Error('Der Mitarbeiterplatz wurde inzwischen geändert.');
+          st.staff=st.staff||{};
+          st.staff[id]=pure(Object.assign(candidate(m),{inventory:s.inventory}));
+        });done();
+      }catch(err){done(err.message);}
+      finally{loading.delete(id);}
     } else if (act === 'hire') {
       if (stars < s.stars) { K.toast('Nicht genug Sterne.'); return; }
       K.dialog.confirm({ title: `${s.name} einstellen?`, icon: 'how_to_reg', ok: 'Einstellen',
@@ -408,24 +417,39 @@ window.KHW = window.KHW || {};
       items.forEach(x => { const j = rest.indexOf(x.t); if (!x.lock && j >= 0) { x.lock = true; rest.splice(j, 1); } });
       if (rest.length) { K.toast('Die Auswahl passt nicht mehr zum Lager. Bitte neu wählen.'); K.state.forgePick = null; K.render(); return; }
       if (p.mode === 'upgrade' && (!p.to || p.sel.some(t => t !== p.sel[0]))) { K.toast('Upgraden geht nur mit gleichen Vorteilen.'); return; }
-      spendStars(F.stars); saveInv(items);
-      saveForge(Object.assign({ until: Date.now() + F.hours * H, mode: p.mode }, p.mode === 'upgrade' ? { from: p.sel[0], to: p.to } : {}));
-      K.state.forgePick = null;
-      done(`Schmiede läuft: ${MODE[p.mode]} (${fmt(F.hours)} Std.)`);
+      const before=JSON.stringify(K.store.state.staff||{}),beforeStars=K.store.state.game.stars;
+      try{
+        await K.idbCommit(st=>{
+          if(JSON.stringify(st.staff||{})!==before||st.game.stars!==beforeStars)throw new Error('Das Lager oder die Sterne wurden inzwischen geändert.');
+          if(p.mode==='upgrade'){
+            if(K.staffUpgrade(p.sel[0])!==p.to)throw new Error('Das Upgrade ist nicht mehr verfügbar. Bitte neu wählen.');
+            K.idbAcceptText(['staff.advantage','staff.advantageRare'],p.to);
+          }
+          st.game.stars=(st.game.stars||0)-F.stars;
+          st.staff=st.staff||{};st.staff.inv=items;
+          st.staff.forge=Object.assign({until:Date.now()+F.hours*H,mode:p.mode},p.mode==='upgrade'?{from:p.sel[0],to:p.to}:{});
+        });
+        K.state.forgePick=null;done(`Schmiede läuft: ${MODE[p.mode]} (${fmt(F.hours)} Std.)`);
+      }catch(err){done(err.message);}
     } else if (act === 'forge-collect') {
       const f = K.staffForge(); if (f.phase !== 'ready') return;
       // Upgraden: das beim Start festgelegte nächste Level. Recyceln: Zufall aus den Listen (Chance auf selten laut Regelwerk).
-      let result, label;
-      if (f.mode === 'upgrade' && f.to) { result = f.to; label = `Upgrade: ${f.from} → ${f.to}`; }
-      else {
-        const rare = K.random() * 100 < FORGE().recycle.rareChance;
-        result = draw(rare ? 'staff.advantageRare' : 'staff.advantage', m) || 'Vorteil';
-        label = `${rare ? 'Seltener Vorteil' : 'Vorteil'}: ${result}`;
-      }
-      saveInv(K.staffStore(m).items.filter(y => !y.lock).concat({ t: result }));
-      saveForge(null);
-      K.dialog.alert({ title: 'Schmiede fertig', icon: 'construction', text: `${label}\n\nDie eingesetzten Vorteile sind weg, das Ergebnis liegt im Lager.` });
-      done();
+      const before=JSON.stringify(K.store.state.staff||{});
+      try{
+        const label=await K.idbCommit(st=>{
+          if(JSON.stringify(st.staff||{})!==before)throw new Error('Die Schmiede oder das Lager wurden inzwischen geändert.');
+          let result,label;
+          if(f.mode==='upgrade'&&f.to){result=f.to;label=`Upgrade: ${f.from} → ${f.to}`;}
+          else{
+            const rare=K.random()*100<FORGE().recycle.rareChance;
+            result=draw(rare?'staff.advantageRare':'staff.advantage',m)||'Vorteil';
+            label=`${rare?'Seltener Vorteil':'Vorteil'}: ${result}`;
+          }
+          st.staff=st.staff||{};st.staff.inv=K.staffStore(m).items.filter(y=>!y.lock).concat({t:result});st.staff.forge=null;
+          return label;
+        });
+        K.dialog.alert({title:'Schmiede fertig',icon:'construction',text:`${label}\n\nDie eingesetzten Vorteile sind weg, das Ergebnis liegt im Lager.`});done();
+      }catch(err){done(err.message);}
     } else if (act === 'forge-skip') {
       const f = (K.store.state.staff || {}).forge; if (f) { saveForge(Object.assign({}, f, { until: Date.now() - 1000 })); done(); }
     } else if (act === 'skip') {

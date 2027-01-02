@@ -26,7 +26,7 @@ window.KHW = window.KHW || {};
   /** Was auf der Seite gezeigt wird: das Angebot der Woche oder ein leerer Entwurf aus der Auswahl dieses Tabs. */
   function current(m) {
     const t = tab(m), o = offerOf(m, t.person);
-    return o || C().draft(t.person, t.duration, t.show);
+    return o || C().draft(t.person, K.career?.isRetired(m.byName.get(t.person)) ? 'Einmalig' : t.duration, t.show);
   }
 
   /* ───────────── KI-Antwort in der Verhandlung ─────────────
@@ -42,7 +42,7 @@ window.KHW = window.KHW || {};
   function aiMessages(m, d) {
     const w = m.byName.get(d.person) || {}, a = d.answer, name = d.person;
     const mem = ((K.store.state.memory || {})[name] || []).slice(-2).map(x => x.text).join('; ');
-    const who = [w.status, w.show ? 'bei ' + w.show : w.promotion ? 'bei ' + w.promotion : 'ohne Liga', w.alignment, w.gimmick ? 'Gimmick ' + w.gimmick : '',
+    const who = [w.status, K.career?.label(w), w.show ? 'bei ' + w.show : w.promotion ? 'bei ' + w.promotion : 'ohne Liga', w.alignment, w.gimmick ? 'Gimmick ' + w.gimmick : '',
       w.notes ? 'Besonderheiten: ' + w.notes : '', mem ? 'erinnert sich: ' + mem : ''].filter(Boolean).join(', ');
     const dur = d.duration === 'Einmalig' ? 'einen einmaligen Auftritt' : `${d.duration} Monate`;
     const sie = String(w.gender || '').toLowerCase() === 'w', er = sie ? 'sie' : 'er', Er = sie ? 'Sie' : 'Er';
@@ -55,6 +55,7 @@ window.KHW = window.KHW || {};
     }[a.outcome];
     const used = (a.results || []).map(r => `${r.name} (${r.result})`).join(', ');
     const user = [`Vertragsverhandlung mit ${name}: ${who}.`,
+      K.momentum?.context(m,w),
       `Angebot 1: ${e(d.price)} für ${dur} bei ${d.show}${(d.demands || []).length ? `; ${er} fordert ${d.demands.join('; ')}` : ''}.`,
       d.alt ? `Angebot 2: ${e(d.alt.price)}, dafür bietet ${er} ${C().correctConcession(d.alt.concession)}.` : '',
       d.proposal ? `Knight & Hustler schlagen vor: „${d.proposal.trim()}“.` : '',
@@ -63,7 +64,7 @@ window.KHW = window.KHW || {};
       `Der Ausgang steht fest: ${outcome}`,
       `Schreibe nur ${sie ? 'ihre' : 'seine'} Antwort in wörtlicher Rede.${d.neg ? ' Letzte Zeile: [Bedingungen: die vereinbarten Bedingungen knapp, mit ; getrennt, ohne Gehalt, oder „keine“]' : ''}`,
     ].filter(Boolean).join('\n');
-    return [{ role: 'system', content: `${worldRules()} Du sprichst als ${name}, höchstens ${CC().aiSentences} Sätze.` }, { role: 'user', content: user }];
+    return [{ role: 'system', content: `${worldRules()} ${K.momentum?.promptRule || ""} Du sprichst als ${name}, höchstens ${CC().aiSentences} Sätze.` }, { role: 'user', content: user }];
   }
 
   async function aiAnswer(person) {
@@ -147,10 +148,11 @@ window.KHW = window.KHW || {};
 
     // 02 Angebot – ist diese Woche schon eins eingeholt, stehen Zeitraum und Show fest.
     const sel = (id, list, cur, label) => `<select class="field" id="${id}" ${hasOffer ? 'disabled' : ''}>${list.map(v => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(label(v))}</option>`).join('')}</select>`;
-    const s2 = `<div class="form-row two">${field('Zeitraum', sel('ct-duration', C().DURATIONS, d.duration, durLabel))}${field('Show', sel('ct-show', C().SHOWS, d.show, v => v))}</div>
+    const durations = hasOffer ? [...new Set([d.duration,...C().durationsFor(w)])] : C().durationsFor(w);
+    const s2 = `<div class="form-row two">${field('Zeitraum', sel('ct-duration', durations, d.duration, durLabel))}${field('Show', sel('ct-show', C().SHOWS, d.show, v => v))}</div>
       ${hasOffer
         ? `<p class="hint">${u.icon('event_repeat')} Für ${esc(d.person)} wurde in dieser Spielwoche (${esc(weekLabel)}) schon ein Angebot eingeholt. Ein neues gibt es ab der nächsten Woche.</p>`
-        : btn('Angebot einholen', 'offer', { icon: 'send', disabled: w ? '' : 'Erst einen Wrestler aus der Datenbank wählen.' }) + '<small class="hint">Pro Wrestler gibt es ein Angebot je Spielwoche.</small>'}`;
+        : btn('Angebot einholen', 'offer', { icon: 'send', disabled: !w ? 'Erst einen Wrestler aus der Datenbank wählen.' : !durations.length ? 'Einmalige Verträge sind im Regelwerk deaktiviert.' : '' }) + '<small class="hint">Pro Wrestler gibt es ein Angebot je Spielwoche.</small>'}${w&&K.career?.isRetired(w)&&!hasOffer?'<p class="hint">Legende / Ruhestand: nur einmalige Auftritte.</p>':''}`;
 
     // 03 Bedingungen
     let s3;
@@ -162,6 +164,7 @@ window.KHW = window.KHW || {};
       const doneNote = which => done === which ? '<span class="chip accent">angenommen</span>' : '';
       const demands = d.demands && d.demands.length ? d.demands.map(esc).join('<br>') : 'keine';
       s3 = (done ? `<div class="notice ok">${u.icon('task_alt')}<div><b>Vertrag abgeschlossen.</b><span>Steht unten unter „Abgeschlossene Verträge“.</span></div></div>` : '')
+        + (typeof d.momentumFactor==='number' ? `<p class="hint">Momentum bei Angebotserstellung: ${K.momentum?.signed(d.momentumAtOffer||0)||0} · ${K.momentum?.signed(Math.round((d.momentumFactor-1)*100))||0} % Gehaltsanpassung</p>` : '')
         + offerBlock(1, '', d.price, 'Forderung', demands, act('main'), doneNote('main'))
         + (d.alt ? offerBlock(2, 'Alternative', d.alt.price, 'Zugeständnis', `${esc(d.person)} bietet ${esc(C().correctConcession(d.alt.concession))}`, act('alt'), doneNote('alt')) : '')
         + (d.neg && !waiting(d) ? offerBlock(3, 'Aus der Verhandlung', d.neg.price, 'Bedingungen', d.neg.terms.map(esc).join('<br>') || 'keine', act('neg'),
@@ -214,7 +217,9 @@ window.KHW = window.KHW || {};
             <dt>Mitarbeiter</dt><dd>${u.wl(d.person) || '–'}</dd>
             <dt>Rolle</dt><dd>Wrestler bei ${esc(d.show)}</dd>
             <dt>Vertrag</dt><dd>${esc(durLabel(d.duration))}</dd>
-            <dt>Einstufung</dt><dd>${w && w.status ? u.tier(w.status) + esc(w.status) : '–'}</dd>
+            <dt>Kaderstufe</dt><dd>${w && w.status ? u.tier(w.status) + esc(w.status) : '–'}</dd>
+            <dt>Karriere Status</dt><dd>${w?esc(K.career.label(w)):'–'}</dd>
+            <dt>Momentum</dt><dd>${w && K.momentum ? `<b class="momentum-value">${K.momentum.signed(w.momentum || 0)}</b><br><small>${esc(K.momentum.label(w.momentum || 0))}</small>` : '–'}</dd>
             <dt>Gehalt</dt><dd>${live || d.accepted ? eur(d.price) : '–'}</dd>
             <dt>Kontostand</dt><dd>${eur(m.finance.balance)}</dd>
           </dl></div></section>
@@ -228,7 +233,7 @@ window.KHW = window.KHW || {};
   // Namensvorschläge für das Feld „Name des Wrestlers“ (ui-select.js)
   K.suggest = K.suggest || {};
   K.suggest.wrestlers = () => (K.model ? K.model.roster : []).map(w => ({
-    value: w.name, label: w.name, sub: [w.status, w.show || w.promotion].filter(Boolean).join(' · '),
+    value: w.name, label: w.name, sub: [w.status, w.show || w.promotion, K.career?.isRetired(w)?K.career.RETIRED:''].filter(Boolean).join(' · '),
   }));
 
   K.views.contract = {
@@ -264,14 +269,15 @@ window.KHW = window.KHW || {};
       K.store.update(s => {
         s.contracts.push(r.record);
         s.bookings.push(r.booking);
-        if (r.wrestler) s.wrestlers[d.person] = Object.assign({}, s.wrestlers[d.person], r.wrestler);
+        if (r.wrestler) { const w=model().byName.get(d.person); if(w && !w.contracted)K.momentum?.changeMode(s,w,model().curWeek,"khw"); if(w&&r.wrestler.promotion)K.rosterLifecycle?.recordPromotion(s,model(),w,r.wrestler.promotion,"verpflichtung"); s.wrestlers[d.person] = Object.assign({}, s.wrestlers[d.person], r.wrestler); }
         s.offers[d.person] = Object.assign({}, fresh, { accepted: which });
       });
       K.rebuild();
       K.toast(`Vertrag mit ${d.person} abgeschlossen · ${eur(-price)} gebucht`);    });
   }
 
-  document.addEventListener('click', e => {
+  let requesting=false;
+  document.addEventListener('click', async e => {
     const el = e.target.closest('[data-ct]');
     if (!el || el.disabled) return;
     const m = model(); if (!m) return;
@@ -282,11 +288,18 @@ window.KHW = window.KHW || {};
       changeOffer(d => { d.picks = d.picks.includes(el.dataset.name) ? d.picks.filter(x => x !== el.dataset.name) : d.picks.concat(el.dataset.name); });
     } else if (act === 'offer') {
       const t = tab(m), w = m.byName.get(t.person);
-      if (!w || offerOf(m, t.person)) return;
+      if (!w || offerOf(m, t.person) || requesting) return;
       // Forderungen und Zugeständnisse kommen aus dem IDB (Listen „Vertrag: …“, im IDB-Editor pflegbar).
       const draw = (slot, ctx, exclude) => K.idbDrawSlot(slot, m, Object.assign({}, ctx, { exclude }));
-      saveOffer(C().requestOffer(C().draft(t.person, t.duration, t.show), w, draw, m.contract.skills, C().week(m)));
-      K.render();
+      requesting=true;
+      try{
+        await K.idbCommit(st=>{
+          const week=C().week(m);
+          if(st.offers[t.person]?.week===week)throw new Error('Das Angebot wurde inzwischen eingeholt.');
+          st.offers[t.person]=C().requestOffer(current(m),w,draw,m.contract.skills,week);
+        },['drafts/contractForm','game/currentShow']);
+      }catch(err){K.toast(err.message);}
+      finally{requesting=false;K.render();}
     } else if (act === 'negotiate') {
       // Erst jetzt geht die Anfrage an die KI raus (eine pro Verhandlung)
       const person = tab(m).person, o = offerOf(m, person);
@@ -307,7 +320,7 @@ window.KHW = window.KHW || {};
     const v = e.target.value.trim();
     if (id === 'ct-person') {
       const o = offerOf(m, v);
-      setForm(m, o ? { person: v, duration: o.duration, show: o.show } : { person: v });
+      setForm(m, o ? { person: v, duration: o.duration, show: o.show } : K.career?.isRetired(m.byName.get(v)) ? {person:v,duration:'Einmalig'} : { person: v });
     } else if (id === 'ct-duration') setForm(m, { duration: v === 'Einmalig' ? 'Einmalig' : Number(v) });
     else setForm(m, { show: v });
     K.render();

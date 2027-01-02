@@ -18,6 +18,8 @@ window.KHW = window.KHW || {};
     ['storage', 'Lager', 'inventory_2'],
     ['skills', 'Fertigkeiten', 'casino'],
     ['ranking', 'Ranking', 'leaderboard'],
+    ['momentum', 'Momentum', 'trending_up'],
+    ['externalSimulation', 'Externe Simulation', 'public'],
     ['stories', 'Storylines', 'auto_stories'],
     ['inbox', 'Postfach', 'mail'],
     ['map', 'Map', 'map'],
@@ -50,7 +52,7 @@ window.KHW = window.KHW || {};
     const c = K.conf.get('contract'), S = 'contract';
     const tiers = K.STATUS.filter(s => c.prices[s]);
     const prices = `<div class="table-wrap"><table class="table rw-table">
-      <thead><tr><th>Einstufung</th><th>Einmalig<br><small>Grundbetrag</small></th><th>Laufzeit<br><small>je Monat</small></th><th>Zufall<br><small>von – bis</small></th><th>Schritt<br><small>× Zufall</small></th>
+      <thead><tr><th>Kaderstufe</th><th>Einmalig<br><small>Grundbetrag</small></th><th>Laufzeit<br><small>je Monat</small></th><th>Zufall<br><small>von – bis</small></th><th>Schritt<br><small>× Zufall</small></th>
         <th>TryOut-Faktor<br><small>einmalig</small></th><th>TryOut-Faktor<br><small>Laufzeit</small></th><th>Forderungen<br><small>Angebot 1</small></th></tr></thead>
       <tbody>${tiers.map(t => { const p = c.prices[t]; return `<tr><td>${K.ui.tier(t)} ${esc(t)}</td>
         <td>${num(S, ['prices', t, 'base'], p.base, { min: 0 })}</td><td>${num(S, ['prices', t, 'perMonth'], p.perMonth, { min: 0 })}</td>
@@ -60,6 +62,7 @@ window.KHW = window.KHW || {};
       <p class="hint">Einmalig = Grundbetrag + Zufall × Schritt × TryOut-Faktor. Laufzeit = Monate × ${fmt(c.monthFactor, 1)} × je Monat + Zufall × Schritt × TryOut-Faktor.
         Der TryOut-Faktor gilt nur für Verträge bei TryOut, sonst zählt 1. Forderungen werden nie doppelt gezogen.</p>`;
     const offer = [
+      row('Momentum: maximaler Gehaltsaufschlag / -abschlag', `${num(S, ['momentumPercent'], c.momentumPercent ?? 50, { step:1,min:0,max:100 })}<span class="unit">%</span>`, '+100 = voller Aufschlag; −100 = voller Abschlag; 0 = unverändert. Nur neue Angebote, auch für externe Wrestler.'),
       row('Laufzeit-Faktor', num(S, ['monthFactor'], c.monthFactor, { step: 0.1, min: 0 }), 'Monate × Faktor × Betrag je Monat'),
       row('Aufschlag Angebot 2', `${num(S, ['altMarkup'], c.altMarkup, { step: 1, min: 0 })}<span class="unit">%</span>`, 'Mehr Gehalt, dafür macht der Wrestler ein Zugeständnis'),
       row('Nicht verfügbar (Einmalig)', `${num(S, ['unavailable'], c.unavailable, { step: 1, min: 0, max: 100 })}<span class="unit">%</span>`, 'Wahrscheinlichkeit, dass es für einen einmaligen Auftritt kein Angebot gibt'),
@@ -70,7 +73,7 @@ window.KHW = window.KHW || {};
     ].join('');
     const texts = `<p class="hint">${icon('database')} Forderungen und Zugeständnisse sind Texte und stehen im IDB (Listen „Vertrag: …“). Welche Liste wofür zählt, legt die Listen-Zuordnung fest. Die Antworten der Verhandlung schreibt die KI.</p>
       <div class="actions"><a class="btn tonal sm" href="#idb">${icon('database')}IDB öffnen</a><a class="btn tonal sm" href="#idbmap">${icon('account_tree')}Listen-Zuordnung</a></div>`;
-    return `<section class="card rw-card">${head(S, 'Preise je Einstufung', 'contract')}<div class="card-b">${prices}</div></section>
+    return `<section class="card rw-card">${head(S, 'Preise je Kaderstufe', 'contract')}<div class="card-b">${prices}</div></section>
       <div class="grid g-2-1"><section class="card rw-card"><header class="card-h"><h3>${icon('handshake')}Angebot und Verhandlung</h3></header><div class="card-b rw-rows">${offer}</div></section>
       <section class="card rw-card"><header class="card-h"><h3>${icon('chat')}Texte</h3></header><div class="card-b">${texts}</div></section></div>`;
   }
@@ -277,11 +280,39 @@ window.KHW = window.KHW || {};
         ${TIERS.map(t => `<td>${num(S, ['bands', key, t], typeof own[t] === 'number' ? own[t] : null, { step: 1, min: 0, max: pct ? 100 : undefined, nullable: true, ph: pct ? '0' : (sheet[t] || 0), cls: 'xs' })}${pct ? '<span class="unit">%</span>' : ''}</td>`).join('')}
         <td class="rw-prev">${TIERS.map(t => `${K.ui.tier(t)}${count(t)}`).join(' ')} ${K.ui.tier('Newcomer')}${count('Newcomer')}<small>${custom ? 'eigene Einstellung' : 'wie in der Tabelle'}</small></td></tr>`;
     })).join('');
-    return `<section class="card rw-card">${head(S, 'Status-Stufen nach Platz', 'leaderboard')}<div class="card-b">
+    return `<section class="card rw-card">${head(S, 'Kaderstufen nach Platz', 'leaderboard')}<div class="card-b">
         <div class="table-wrap"><table class="table rw-table"><thead><tr><th>Show</th><th>Einheit</th>${TIERS.map(t => `<th>${K.ui.tier(t)} ${esc(t)}</th>`).join('')}<th>So verteilt es sich jetzt</th></tr></thead><tbody>${rows}</tbody></table></div>
         <p class="hint">Von oben nach unten: Die besten Plätze bekommen Main Event, dann Uppercard, Midcard und Lowercard; wer danach kommt, ist Newcomer.
           <b>Anzahl</b> = feste Plätze (leer = wie in der Tabelle, grau angezeigt). <b>Prozent</b> = Anteil am Kader dieser Show, gerundet – passt sich an, wenn der Kader wächst oder schrumpft.
-          Alle Felder leer = Farben der Tabelle. Die Status selbst ändern sich wie bisher beim nächsten „Show beenden“; im Ranking zeigt ${icon('sync_problem')} schon vorher, wer auf- oder absteigt.</p></div></section>`;
+          Alle Felder leer = Farben der Tabelle. Die Kaderstufen selbst ändern sich wie bisher beim nächsten „Show beenden“; im Ranking zeigt ${icon('sync_problem')} schon vorher, wer auf- oder absteigt.</p></div></section>`;
+  }
+
+  /* ───────────── Momentum ───────────── */
+  function momentum(){
+    const S='momentum',c=K.momentum.config();
+    const field=(k,label,hint,min,max,unit)=>row(label,`${num(S,[k],c[k],{step:1,min,max})}${unit?`<span class="unit">${unit}</span>`:''}`,hint);
+    const rows=[field('weeks','Betrachtungszeitraum','Jüngste Spielwochen, nicht reale Kalenderwochen.',1,24,'Wochen'),field('decay','Weniger Gewicht je älterer Woche','100 % in der aktuellen Woche, pro vergangener Woche um diesen Prozentsatz weniger.',0,100,'%'),field('sensitivity','Elo-Punkte für ±100','Gewichtete Elo-Veränderung, die für den oberen oder unteren Anschlag nötig ist.',1,10000,'Punkte'),field('absence','Inaktivität pro Spielwoche','Kein Match und keine Promo: fortlaufender Abzug, auch bei Verletzung.',0,100,'Punkte'),field('comebackWeeks','Längere Pause','Mindestdauer für ein mögliches erfolgreiches Comeback.',1,24,'Wochen'),field('comebackMax','Comeback-Bonus maximal','Bei einem Sieg im Comeback-Match, abhängig vom verlorenen positiven Momentum.',0,100,'Punkte')].join('');
+    const pv=K.momentum.preview,sign=K.momentum.signed;
+    const cases=[['4 Siege auf Augenhöhe',Array(4).fill(16)],['8 Siege auf Augenhöhe',Array(8).fill(16)],['5 Überraschungssiege',Array(5).fill(29.1)],['4 Niederlagen auf Augenhöhe',Array(4).fill(-16)],['Sieg, Niederlage, Sieg',[16,-16,16]]];
+    const example=cases.map(([label,ds])=>`<tr><td>${esc(label)}</td><td class="num momentum-value">${sign(pv(ds,c))}</td></tr>`).join('');
+    return `<section class="card rw-card">${head(S,'Momentum-Berechnung','trending_up')}<div class="card-b rw-rows">${rows}</div></section><section class="card rw-card"><header class="card-h"><h3>${icon('calculate')}Vorschau</h3></header><div class="card-b"><p class="hint">Ein Match pro Spielwoche, konstante Beispiel-Elo-Veränderungen. Die tatsächliche Veränderung hängt von der Gegnerstärke ab. Kein Effekt auf den Spielstand.</p><table class="table slim"><thead><tr><th>Verlauf</th><th class="num">Momentum</th></tr></thead><tbody>${example}<tr><td>4 Wochen ohne Auftritt (Start 0)</td><td class="num momentum-value">${sign(K.momentum.round(-4*c.absence))}</td></tr></tbody></table><p class="hint">Gehaltswirkung: Regelwerk → Vertrag. Alte Verträge und Elo bleiben unverändert.</p></div></section>`;
+  }
+
+  /* ───────────── Externe Simulation: keine fremden Cards oder Verträge ───────────── */
+  function externalSimulation() {
+    const S='externalSimulation',c=K.momentum.externalConfig();
+    const field=(k,label,hint,unit,step=1)=>row(label,`${num(S,[k],c[k],{step,min:0,max:100})}<span class="unit">${unit}</span>`,hint);
+    const momentumRows=[
+      field('externalSwing','Normale Momentum-Schwankung','Zufallsspanne je externer Spielwoche (in beide Richtungen).','Punkte'),
+      field('externalSpikeChance','Chance auf stärkeren Ausschlag','Chance je externer Person und Spielwoche.','%'),
+      field('externalSpike','Stärkerer Momentum-Ausschlag','Zufallsspanne bei außergewöhnlicher Entwicklung.','Punkte'),
+      field('externalMeanPull','Abkühlung Richtung Null','Anteil am bestehenden Momentum, der jede Spielwoche in Richtung neutral zurückgeht.','%'),
+      field('legendMomentumFactor','Momentum-Faktor für Legenden / Ruhestand','Anteil an externen Schwankungen, Ausschlägen und Abkühlung; keine automatischen Promotionwechsel.','%'),
+    ].join('');
+    const transferRows=field('promotionChangeChance','Chance auf Promotionwechsel','Je externem Wrestler und abgeschlossener Spielwoche. Nur vorhandene andere Promotions, niemals KHW oder Ruhestand. 0 % deaktiviert Wechsel.','%',0.1);
+    const m=K.model, pool=m&&K.rosterLifecycle?.marketPromotions(m)||[], eligible=(m?.roster||[]).filter(w=>K.rosterLifecycle?.marketWrestler(w)&&pool.some(p=>p.toLocaleLowerCase('de')!==String(w.promotion).trim().toLocaleLowerCase('de'))).length;
+    const expected=eligible*c.promotionChangeChance/100;
+    return `<section class="card rw-card">${head(S,'Externe Simulation','public')}<div class="card-b"><p class="hint">Der Markt wird einmal je abgeschlossener Spielwoche fortgeschrieben. Es entstehen keine externen Verträge, Cards, Ergebnisse oder Elo-Änderungen. KHW-Kadermitglieder mit abgelaufenem Vertrag bleiben bis zur Entlassung bei KHW und wechseln nicht automatisch die Promotion.</p><h4 class="section">Externes Momentum</h4><div class="rw-rows">${momentumRows}</div><h4 class="section">Promotionwechsel</h4><div class="rw-rows">${transferRows}</div></div></section><section class="card rw-card"><header class="card-h"><h3>${icon('calculate')}Vorschau</h3></header><div class="card-b"><p class="hint">Erwartungswerte für derzeit mögliche externe Wechsel; keine Ziehung und keine Veränderung am Spielstand.</p><dl class="kv"><dt>Externe Kandidaten</dt><dd>${fmt(eligible)}</dd><dt>Durchschnittliche Wechsel pro Spielwoche</dt><dd>${fmt(expected,1)}</dd><dt>Durchschnittliche Wechsel in vier Spielwochen</dt><dd>${fmt(expected*4,1)}</dd></dl></div></section>`;
   }
 
   /* ───────────── Storylines: Belohnung ───────────── */
@@ -384,7 +415,7 @@ window.KHW = window.KHW || {};
     </div></section>${K.rulePreview.map()}${mapEditor}`;
   }
 
-  const RENDER = { contract, halls, venueRental, finance, store, staff, storage, skills, ranking, stories, inbox, titles, map };
+  const RENDER = { contract, halls, venueRental, finance, store, staff, storage, skills, ranking, momentum, externalSimulation, stories, inbox, titles, map };
 
   K.views.rules = {
     title: 'Regelwerk', icon: 'rule', adminOnly: true,
@@ -392,7 +423,7 @@ window.KHW = window.KHW || {};
     render(m, st) {
       const tab = SECTIONS.some(s => s[0] === st.rwTab) ? st.rwTab : 'contract';
       const intro = `<p class="hint">${icon('sync')} Änderungen werden sofort gespeichert und gelten für beide Spieler. „Standard“ am jeweiligen Bereich stellt die ursprünglichen Werte wieder her; ein Punkt am Reiter zeigt, dass dort etwas vom Standard abweicht.</p>`;
-      return `${intro}<div class="seg rw-tabs">${SECTIONS.map(([id, label, ic]) => `<button class="${id === tab ? 'on' : ''}" data-set="rwTab" data-value="${id}">${icon(ic)}${label}${K.conf.changed(id) ? ' ·' : ''}</button>`).join('')}</div>
+      return `${intro}<div class="seg rw-tabs rw-rule-tabs">${SECTIONS.map(([id, label, ic]) => `<button class="${id === tab ? 'on' : ''}" data-set="rwTab" data-value="${id}">${icon(ic)}${label}${K.conf.changed(id) ? ' ·' : ''}</button>`).join('')}</div>
         ${RENDER[tab]()}`;
     },
   };
@@ -436,7 +467,7 @@ window.KHW = window.KHW || {};
     const el = e.target;
     if (!el.dataset || !el.dataset.rw) return;
     const sec = el.dataset.rw, path = JSON.parse(el.dataset.path), p = parse(el);
-    if ((sec === 'map' || sec === 'halls' || sec === 'venueRental') && !K.admin?.on) return;
+    if ((sec === 'map' || sec === 'halls' || sec === 'venueRental' || sec === 'momentum' || sec === 'externalSimulation') && !K.admin?.on) return;
     if (sec === 'halls') {
       K.state.rwHall = path[0];
       if (path[1] === 'mapCityId' && (path[0] === 'HK Casino' || p.v && !K.mapPlacesCatalog().some(c => c.cities.some(city => city.id === p.v)))) { refresh(); return; }
@@ -449,7 +480,7 @@ window.KHW = window.KHW || {};
     }
     if (sec === 'map' && path[0] === 'cityMaxHall' && p.v && !K.mapVenues.regularTypes().some(h => h.id === p.v)) { refresh(); return; }
     if (el.dataset.kind === 'logo' && !p.ok) K.toast('Bitte eine gültige HTTPS-Bildadresse eingeben.');
-    if (!p.ok || sec === 'venueRental' && (!Number.isSafeInteger(p.v) || !el.checkValidity()) || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
+    if (!p.ok || sec === 'externalSimulation' && !el.checkValidity() || sec === 'venueRental' && (!Number.isSafeInteger(p.v) || !el.checkValidity()) || (sec === 'map' && (el.dataset.kind === 'num' || path[0] === 'cityCaps' && p.v !== null) && (!Number.isSafeInteger(p.v) || !el.checkValidity()))) { refresh(); return; }   // ungültiger Wert: alter Wert erscheint wieder
     if (sec === 'store' && el.dataset.kind === 'dyn') {
       // Preisart wechseln: fest ↔ abhängig vom Merch (Faktor bleibt erhalten, Standard 12)
       K.conf.edit('store', v => { const it = v[path[0]]; it.dyn = el.value === '' ? null : { merch: Number(el.value), factor: (it.dyn && it.dyn.factor) || 12 }; }, storeBase());

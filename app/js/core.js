@@ -15,6 +15,30 @@ window.KHW = window.KHW || {};
     return parseFloat(t);
   };
 
+  // Karriere ist unabhängig von der momentanen Einsatzfähigkeit und vom Kadervertrag.
+  const RETIRED = 'Legende / Ruhestand', ACTIVE = 'Aktiv';
+  const retirementMarker = v => /^legende\s*\/\s*ruhestand$/i.test(String(v||'').trim()) || /^karriere\s+beendet(?:\b|$)/i.test(String(v||'').trim());
+  const careerBase = w => w?.careerStatus === RETIRED || w?.careerStatus === ACTIVE ? w.careerStatus :
+    w?.legacyRetired || retirementMarker(w?.promotion) || retirementMarker(w?.unavailable) || retirementMarker(w?.injury) ? RETIRED : ACTIVE;
+  const careerLabel = w => [careerBase(w), w?.injury ? 'Verletzt' : '', w?.unavailable ? 'Nicht verfügbar' : ''].filter(Boolean).join(' · ');
+  K.career = {
+    ACTIVE, RETIRED, retirementMarker, base: careerBase, label: careerLabel,
+    isRetired: w => careerBase(w) === RETIRED,
+    filters: [ACTIVE, RETIRED, 'Verletzt', 'Nicht verfügbar'],
+    matches(w, filter) {
+      if(!filter) return true;
+      if(!w) return false;
+      const f=String(filter).toLocaleLowerCase('de');
+      if(f==='verletzt') return !!w.injury;
+      if(f==='nicht verfügbar'||f==='inaktiv') return !!w.unavailable;
+      return careerBase(w).toLocaleLowerCase('de')===f;
+    },
+    // Historische IDB-Listen mit der alten Schein-Promotion funktionieren weiterhin.
+    legacyPromotion: w => w?.promotion&&!retirementMarker(w.promotion) ? w.promotion : careerBase(w)===RETIRED ? RETIRED : '',
+    matchesPromotion(w, filter) {return !filter || !!w && (retirementMarker(filter) ? careerBase(w)===RETIRED : String(w.promotion||'').toLocaleLowerCase('de')===String(filter).toLocaleLowerCase('de')); },
+    normalize(w) { w.careerStatus=careerBase(w); if(retirementMarker(w.promotion))w.promotion=''; return w; },
+  };
+
   /** Spielalter: ganze Jahre; unbekannt bleibt null. */
   K.ageValue = value => {
     const t=String(value ?? '').trim();

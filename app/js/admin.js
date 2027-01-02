@@ -189,25 +189,15 @@ window.KHW = window.KHW || {};
     else if (a === 'reset') { if (K.store.dirty) K.resetState(); else K.toast('Es gibt nichts zurückzusetzen.'); }
     else if (a === 'save-w') saveWrestler(b.dataset.name);
     else if (a === 'ai') aiSettings();
-    else if (a === 'del-w') {
-      // Nur selbst aufgenommene Wrestler; die aus der Tabelle bleiben
-      const name = b.dataset.name;
-      K.dialog.confirm({ title: `${name} entfernen?`, icon: 'person_remove', danger: true, ok: 'Entfernen', text: 'Der Wrestler verschwindet aus der Datenbank. Matches, in denen er steht, bleiben unverändert.' })
-        .then(yes => {
-          if (!yes) return;
-          K.store.update(st => { st.added = (st.added || []).filter(x => x.name !== name); delete st.wrestlers[name]; });
-          document.getElementById('drawer').classList.remove('open'); document.getElementById('scrim').classList.remove('open');
-          K.rebuild(); K.toast(`${name} entfernt`);
-        });
-    }
+
   });
 
   /* ───────────── Wrestler in der Kartei bearbeiten ───────────── */
   const WFIELDS = [
-    ['show', 'Show', () => ['', ...K.khwShows()]], ['status', 'Status', () => ['', ...K.STATUS]], ['alignment', 'Ausrichtung', ['', 'Face', 'Heel']],
-    ['gender', 'Geschlecht', ['m', 'w']], ['promotion', 'Promotion'], ['injury', 'Verletzung (Grund)'], ['unavailable', 'Nicht verfügbar (Grund)'],
+    ['show', 'Show', () => ['', ...K.khwShows()]], ['status', 'Kaderstufe', () => ['', ...K.STATUS]], ['alignment', 'Ausrichtung', ['', 'Face', 'Heel']],
+    ['gender', 'Geschlecht', ['m', 'w']], ['promotion', 'Promotion'], ['careerStatus', 'Karriere Status', [K.career.ACTIVE,K.career.RETIRED]], ['injury', 'Verletzung (Grund)'], ['unavailable', 'Nicht verfügbar (Grund)'],
     ['contractEnd', 'Vertragsende'], ['gimmick', 'Gimmick'], ['notes', 'Besonderheiten'],
-    ['elo', 'ELO', 'number'], ['image', 'Bild (Adresse)'], ['age', 'Alter', 'age'], ['hometown', 'Heimatort'],
+    ['elo', 'ELO', 'number'], ['momentum', 'Momentum', 'momentum'], ['image', 'Bild (Adresse)'], ['age', 'Alter', 'age'], ['hometown', 'Heimatort'],
   ];
   const baseSheet = K.wrestlerSheet;
   K.wrestlerSheet = (m, name) => {
@@ -219,12 +209,12 @@ window.KHW = window.KHW || {};
       const v = w[k] === null || w[k] === undefined ? '' : w[k];
       return `<label class="ro"><span>${esc(label)}</span>${Array.isArray(opts)
         ? `<select class="field" data-wf="${k}">${opts.map(o => `<option value="${esc(o)}" ${String(o) === String(v) ? 'selected' : ''}>${esc(o || '–')}</option>`).join('')}</select>`
-        : `<input class="field" data-wf="${k}" ${t === 'number' ? 'type="number" step="0.1"' : t === 'age' ? 'type="number" min="1" max="120" step="1"' : ''} value="${esc(v)}">`}</label>`;
+        : `<input class="field" data-wf="${k}" ${t === 'number' ? 'type="number" step="0.1"' : t === 'age' ? 'type="number" min="1" max="120" step="1"' : t==='momentum'?'type="number" min="-100" max="100" step="1"':''} value="${esc(v)}">`}</label>`;
     };
     return html + `<section class="admin-edit"><h4 class="section">${icon('shield_person')} Admin: Daten bearbeiten</h4>
       <div class="aw-grid">${WFIELDS.map(ctl).join('')}</div>
       <div class="actions"><button class="btn primary" data-adm="save-w" data-name="${esc(name)}">${icon('save')}Speichern</button>
-        ${w.added ? `<button class="btn text" data-adm="del-w" data-name="${esc(name)}">${icon('person_remove')}Aus der Datenbank entfernen</button>` : ''}</div>
+        <button class="btn text" data-delete-w="${esc(name)}">${icon('delete')}Wrestler löschen</button></div>
       <p class="hint">Änderungen gelten sofort für beide Spieler.</p>
       <h4 class="section">${icon('psychology')} Gedächtnis der KI</h4>${((K.store.state.memory || {})[name] || []).length
         ? `<ul class="plain">${K.store.state.memory[name].map((x, i) => `<li>${esc(x.text)} <button class="btn icon" data-ib="forget" data-name="${esc(name)}" data-i="${i}" title="Vergessen">${icon('close')}</button></li>`).join('')}</ul>`
@@ -236,13 +226,19 @@ window.KHW = window.KHW || {};
       const f = WFIELDS.find(x => x[0] === el.dataset.wf);
       patch[el.dataset.wf] = f && f[2] === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value.trim();
     });
+    if(!on)return;
+    const momentum=Number(patch.momentum),badMomentum=patch.momentum!==undefined&&(patch.momentum===''||!Number.isInteger(momentum)||momentum< -100||momentum>100);
+    if(badMomentum){K.toast('Momentum: ganzzahlig zwischen −100 und +100.');return;}
+    delete patch.momentum;
     const age=K.ageValue(patch.age);
     if (patch.age!==undefined && patch.age!=='' && age===null) { K.toast('Bitte ein ganzzahliges Alter von 1 bis 120 eingeben.'); return; }
     const w=K.model?.byName.get(name);
     if (patch.age!==undefined) { if(age===w?.age) delete patch.age; else Object.assign(patch,{age,ageYear:age===null?null:K.model.curYear}); }
+    if(![K.career.ACTIVE,K.career.RETIRED].includes(patch.careerStatus))delete patch.careerStatus;
+    if(patch.promotion!==undefined&&K.career.retirementMarker(patch.promotion)){K.toast('Legende / Ruhestand gehört in den Karriere Status, nicht in Promotion.');return;}
     if(w && patch.hometown!==undefined && patch.hometown!==(w.hometown||'')) Object.assign(patch,{hometownSource:'',hometownInfo:''});
     if (w && patch.image!==undefined && patch.image!==w.image) Object.assign(patch,{imageSource:'',imageCredit:'',imageLicense:'',imageLicenseUrl:''});
-    K.store.update(st => { st.wrestlers[name] = Object.assign({}, st.wrestlers[name], patch); });
+    K.store.update(st => { if(w&&Number.isFinite(momentum)&&momentum!==w.momentum)K.momentum?.setValue(st,w,K.model.curWeek,momentum); if(w&&patch.careerStatus&&patch.careerStatus!==K.career.base(w))K.momentum?.syncCareer(st,w,K.model.curWeek); if(w&&patch.promotion!==undefined&&patch.promotion!==w.promotion)K.rosterLifecycle?.recordPromotion(st,K.model,w,patch.promotion,"wechsel"); st.wrestlers[name] = Object.assign({}, st.wrestlers[name], patch); });
     K.rebuild();
     const body = document.getElementById('drawer-body');
     if (body) body.innerHTML = K.wrestlerSheet(K.model, name);

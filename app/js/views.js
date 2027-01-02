@@ -59,8 +59,7 @@ window.KHW = window.KHW || {};
 
   function hypeBlock(show) {
     let facts = [];
-    if (show.no === null) return empty('Für Sonder-Events gibt es keine Vorschau-Fakten.');
-    try { facts = K.hypeFacts(M.shows.filter(s => s.no !== null), show.no); } catch (e) { return empty('Hype-Fakten konnten nicht berechnet werden: ' + e.message); }
+    try { facts = K.hypeFacts(M.shows, show.key); } catch (e) { return empty('Hype-Fakten konnten nicht berechnet werden: ' + e.message); }
     if (!facts.length) return empty('Keine Fakten: Dafür braucht es nummerierte Matches und eine Vorgeschichte.');
     return `<ol class="facts">${facts.map(f => `<li>${esc(f.text)}</li>`).join('')}</ol>`;
   }
@@ -139,15 +138,17 @@ window.KHW = window.KHW || {};
     ['age', 'Alter', w => `<input type="number" min="1" max="120" step="1" class="cell-in" style="width:65px;min-width:55px;text-align:right" data-wage="${esc(w.name)}" aria-label="Alter: ${esc(w.name)}" value="${esc(w.age ?? '')}" placeholder="–" title="Spielalter bearbeiten">`, 'num'],
     ['hometown', 'Heimatort', w => `<input class="cell-in" style="min-width:120px" data-whome="${esc(w.name)}" aria-label="Heimatort: ${esc(w.name)}" value="${esc(w.hometown || '')}" placeholder="–" title="Heimatort bearbeiten">`],
     ['show', 'Show', w => showChip(w.show)],
-    ['status', 'Status', w => tier(w.status)],
+    ['status', 'Kaderstufe', w => tier(w.status)],
     ['alignment', 'Ausrichtung', w => align(w.alignment)],
     ['promotion', 'Promotion', w => esc(w.promotion)],
+    ['careerStatus', 'Karriere Status', w => esc(K.career.label(w))],
     ['tagTeam', 'Teams', w => (w.teams || []).map(wl).join(', ')],
     ['titles', 'Titel', w => w.titles.map(t => chip(t, 'accent')).join('')],
     ['contractEnd', 'Vertragsende', w => (w.contractEnd ? `<span class="${w.contractEndAbs !== null && K.model && w.contractEndAbs < K.model.curAbs ? 'neg' : ''}">${esc(w.contractEnd)}</span>` : '') + (w.onceContract ? ' <small class="muted">einmalig</small>' : '')],
     // Besonderheiten direkt in der Tabelle bearbeitbar (gespeichert für beide Spieler)
     ['notes', 'Besonderheiten', w => `<textarea class="cell-in" rows="1" data-wnote="${esc(w.name)}" id="wn-${esc(w.name.replace(/[^\w]/g, '_'))}" placeholder="–">${esc(w.notes)}</textarea>`, 'notes-col'],
     ['elo', 'ELO', w => K.elo(w.elo), 'num'],
+    ['momentum', 'Momentum', w => K.admin?.on ? `<input type="number" min="-100" max="100" step="1" class="cell-in" style="width:70px;text-align:right" data-wmomentum="${esc(w.name)}" aria-label="Momentum: ${esc(w.name)}" value="${w.momentum||0}">` : `<span class="momentum-value">${K.momentum?.signed(w.momentum||0)||0}</span>`, 'num'],
   ];
   // Im Admin-Modus zusätzlich alle übrigen Felder der Datenbank (hinten angehängt, sortierbar).
   const ADMIN_RCOLS = [
@@ -182,13 +183,14 @@ window.KHW = window.KHW || {};
       const rows = m.roster.filter(w =>
         (!q || [w.name, w.hometown, w.tagTeam, w.stable, w.gimmick, w.notes, w.titles.join(' ')].join(' ').toLowerCase().includes(q)) &&
         (!f.show || (f.show === 'aktiv' ? !!w.show : f.show === 'ohne' ? !w.show : w.show === f.show)) &&
-        (!f.promotion || w.promotion === f.promotion) && (!f.status || w.status === f.status) &&
+        (!f.promotion || w.promotion === f.promotion) && K.career.matches(w,f.careerStatus) && (!f.status || w.status === f.status) &&
         (!f.gender || w.gender === f.gender) && (!f.alignment || w.alignment === f.alignment));
       const sk = st.rsort || 'name', dir = st.rdir || 1;
       rows.sort((a, b) => {
         const x = a[sk], y = b[sk];
         // Status nach Rang (Main Event → Newcomer), nicht alphabetisch; ohne Status ans Ende
         if (sk === 'status') { const r = w => { const i = K.STATUS.indexOf(w.status); return i < 0 ? 99 : i; }; return (r(a) - r(b)) * dir || a.name.localeCompare(b.name, 'de'); }
+        if (sk === 'careerStatus') return K.career.label(a).localeCompare(K.career.label(b),'de')*dir || a.name.localeCompare(b.name,'de');
         if (sk === 'age') return x == null ? (y == null ? a.name.localeCompare(b.name, 'de') : 1) : y == null ? -1 : (x-y)*dir || a.name.localeCompare(b.name,'de');
         if (typeof x === 'number' || typeof y === 'number') return ((x === null ? -1e9 : x) - (y === null ? -1e9 : y)) * dir;
         // Monate nach Kalender (und Jahr), nicht alphabetisch; leere Werte ans Ende
@@ -201,7 +203,8 @@ window.KHW = window.KHW || {};
           <input class="field grow" id="rf-q" type="search" placeholder="Suchen: Name, Heimatort, Team …" value="${esc(f.q)}" data-rf="q">
           ${sel('show', 'Alle Shows', [['aktiv', 'Aktiver Kader'], ...uniq('show').map(x => [x, x]), ['ohne', 'Ohne Show']])}
           ${sel('promotion', 'Alle Promotions', uniq('promotion').map(x => [x, x]))}
-          ${sel('status', 'Jeder Status', K.STATUS.map(x => [x, x]))}
+          ${sel('status', 'Jede Kaderstufe', K.STATUS.map(x => [x, x]))}
+          ${sel('careerStatus', 'Jeder Karriere Status', K.career.filters.map(x=>[x,x]))}
           ${sel('gender', 'm / w', [['m', 'Männer'], ['w', 'Frauen']])}
           ${sel('alignment', 'Face / Heel', [['Face', 'Face'], ['Heel', 'Heel']])}
           <span class="count">${rows.length} von ${m.roster.length}</span>
@@ -217,6 +220,14 @@ window.KHW = window.KHW || {};
   V.ranking = {
     title: 'Ranking', icon: 'leaderboard',
     render(m, st) {
+      const momentum = st.rankingTab === 'momentum';
+      const tabs=`<div class="seg rw-tabs" aria-label="Ranking-Bereich"><button class="${momentum?'':'on'}" data-set="rankingTab" data-value="elo" aria-pressed="${!momentum}">Elo-Ranking</button><button class="${momentum?'on':''}" data-set="rankingTab" data-value="momentum" aria-pressed="${momentum}">Momentum</button></div>`;
+      if(momentum){
+        const rank=rows=>rows.slice().sort((a,b)=>b.momentum-a.momentum||a.name.localeCompare(b.name,'de'));
+        const list=(title,rows)=>`<div class="rank-col"><h5>${esc(title)}</h5><ol class="rank">${rank(rows).map((w,i)=>`<li><span class="pos">${i+1}</span><span class="who">${wl(w.name)}</span>${w.status?tier(w.status):''}<span class="elo momentum-value">${K.momentum.signed(w.momentum||0)}</span></li>`).join('')||'<li class="empty">–</li>'}</ol></div>`;
+        const block=show=>{const ws=m.roster.filter(w=>w.show===show), teams=(m.ranking[show]?.teams||[]).map(t=>({...t,momentum:Math.round(t.members.reduce((v,n)=>v+(m.byName.get(n)?.momentum||0),0)/Math.max(1,t.members.length))}));return card(show,`<div class="rank-grid">${list('Männer',ws.filter(w=>w.gender==='m'))}${list('Frauen',ws.filter(w=>w.gender==='w'))}${list('Teams',teams)}</div>`,{cls:'show-'+show,logo:show});};
+        return tabs+`<p class="hint">Aktuelle Form von −100 bis +100. Null = neutral, positive Werte = Aufwind. Elo-Ranking und Kaderstufen bleiben unverändert.</p>`+K.khwShows().map(block).join('');
+      }
       const list = (title, rows, team) => `<div class="rank-col"><h5>${title}</h5><ol class="rank">${rows.map(e => `<li><span class="pos">${e.rank}</span><span class="who">${team ? `<b title="${esc(e.members.join(', '))}">${wl(e.name)}</b>` : wl(e.name)}</span>${team ? '' : tier(e.band || e.status)}${!team && e.band && e.band !== e.status ? `<span class="ms sm warn" title="Datenbank: ${esc(e.status || '–')} · Rangliste: ${esc(e.band)}">sync_problem</span>` : ''}<span class="elo">${K.elo(e.elo)}</span></li>`).join('') || '<li class="empty">–</li>'}</ol></div>`;
       // Erst die Einzelnen, dann die Teams (Teams aus „Teams und Stables“)
       const block = show => card(show, `<div class="rank-grid">${list('Männer', m.ranking[show].m.singles)}${list('Frauen', m.ranking[show].w.singles)}${list('Teams', m.ranking[show].teams, true)}</div>`, { cls: 'show-' + show, logo: show });
@@ -226,8 +237,8 @@ window.KHW = window.KHW || {};
       const pick = (k, v, ph) => `<input class="field" data-suggest="fighters" autocomplete="off" data-set="${k}" value="${esc(v)}" placeholder="${ph}">`;
       const calc = `<div class="toolbar wrap">${pick('eloA', a, 'Sieger')}<span>besiegt</span>${pick('eloB', b, 'Verlierer')}</div>
         ${res ? kv([[`${a} (Sieger)`, `${K.elo(ra)} → <b>${K.elo(res.winner)}</b> <span class="pos">+${fmt(res.delta, 1)}</span>`, true], [`${b} (Verlierer)`, `${K.elo(rb)} → <b>${K.elo(res.loser)}</b> <span class="neg">−${fmt(res.delta, 1)}</span>`, true]]) : `<p class="hint">Zwei Namen wählen, um die ELO-Änderung eines Matches vorab zu sehen (K-Faktor 32). Team-Namen zählen mit dem Durchschnitt ihrer Mitglieder.</p>`}`;
-      return `${card('ELO-Rechner', calc, { icon: 'calculate' })}${block('TryOut')}${block('Lucky7')}
-        <p class="hint">Die Farbe zeigt den Status, den die Platzierung vorgibt. ${icon('sync_problem')} bedeutet: In der Datenbank steht noch ein anderer Status.</p>`;
+      return `${tabs}${card('ELO-Rechner', calc, { icon: 'calculate' })}${block('TryOut')}${block('Lucky7')}
+        <p class="hint">Die Farbe zeigt die Kaderstufe, die die Platzierung vorgibt. ${icon('sync_problem')} bedeutet: In der Datenbank steht noch eine andere Kaderstufe.</p>`;
     },
   };
 
@@ -595,6 +606,14 @@ window.KHW = window.KHW || {};
       <div class="ec-foot"><small>${K.elo(y0)}</small><small>${K.elo(y1)}</small></div></div>`;
   }
 
+  function momentumCurve(w){
+    const hist=w.momentumHistory||[],v=w.momentum||0,c=K.momentum?.config()||{weeks:8};
+    const W=300,H=76,P=8,L=30,y=n=>H/2-n/100*(H/2-P),max=hist.length?hist[hist.length-1][0]:0,min=max-c.weeks+1;
+    const x=wk=>L+(wk-min)/Math.max(1,c.weeks-1)*(W-L-P);
+    const pts=hist.filter(h=>h[0]>=min).map(h=>`${x(h[0]).toFixed(1)},${y(h[1]).toFixed(1)}`).join(' ');
+    return `<div class="elo-curve momentum-curve"><div class="ec-head"><small>Momentum · letzte ${c.weeks} Spielwochen</small><small class="momentum-value">${K.momentum?.signed(v)||0}</small></div><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Momentum ${v}"><text x="0" y="${P+3}" class="momentum-axis">+100</text><text x="12" y="${H/2+3}" class="momentum-axis">0</text><text x="0" y="${H-P+3}" class="momentum-axis">−100</text><line x1="${L}" x2="${W-P}" y1="${H/2}" y2="${H/2}" class="momentum-zero"/>${pts.includes(' ')?`<polyline points="${pts}"/>`:`<circle cx="${W-P}" cy="${y(v)}" r="2"/>`}</svg><div class="ec-foot"><small>${hist.length?K.weekText(Math.max(min,hist[0][0]),K.model?.curYear):"Start"}</small><small>${hist.length?K.weekText(max,K.model?.curYear):"Heute"}</small></div></div>`;
+  }
+
   K.wrestlerSheet = function (m, name) {
     M = m;
     const w = m.byName.get(name);
@@ -607,8 +626,9 @@ window.KHW = window.KHW || {};
       <div class="chips">${showChip(w.show)}${tier(w.status)}${align(w.alignment)}${chip(w.promotion, 'outline')}${w.titles.map(t => chip(t, 'accent')).join('')}${K.contractChip ? K.contractChip(w) : ''}</div>
       ${w.unavailable ? `<a class="chip away-chip big" href="#injuries" title="Zur Seite Verletzte">${icon('event_busy')}Nicht verfügbar: ${esc(w.unavailable)}</a>` : ''}
       ${w.injury ? `<a class="chip hurt-chip big" href="#injuries" title="Zur Seite Verletzte">${icon('healing')}${esc(w.injury)}${K.doctorCost ? ` · Behandlung ${eur(typeof w.injuryCost === 'number' ? w.injuryCost : K.doctorCost(m), true)}` : ''}</a>` : ''}
-      ${scopeSwitch(m, rec)}${statKpis(K.elo(w.elo), 'ELO', rec)}${eloCurve(w.eloHist)}
-      ${kv([['Alter', w.age == null ? '–' : w.age+' Jahre'], ['Heimatort', w.hometown], ['Gimmick', w.gimmick], ['Teams', (w.teams || []).map(wl).join(', '), true], ['Stable', w.stable], ['Storyline', w.storyline], ['Vertragsende', w.contractEnd], ['Besonderheiten', w.notes], ['Anmerkung / Musik', w.music]])}
+      ${scopeSwitch(m, rec)}${statKpis(K.elo(w.elo), 'ELO', rec)}${momentumCurve(w)}${w.eloHist?.length>=2?`<details class="more"><summary>Elo-Verlauf</summary>${eloCurve(w.eloHist)}</details>`:''}
+      ${kv([['Alter', w.age == null ? '–' : w.age+' Jahre'], ['Heimatort', w.hometown], ['Karriere Status', K.career.label(w)], ['Kaderstufe', w.status], ['Gimmick', w.gimmick], ['Teams', (w.teams || []).map(wl).join(', '), true], ['Stable', w.stable], ['Storyline', w.storyline], ['Vertragsende', w.contractEnd], ['Besonderheiten', w.notes], ['Anmerkung / Musik', w.music]])}
+      ${K.rosterLifecycle?.isKhw(w)?`<div class="actions"><button class="btn tonal" data-release-w="${esc(w.name)}">${icon('person_remove')}Wrestler entlassen</button></div>`:''}
       <h4 class="section">Matches${rec.all ? '' : ` <small>Jahr ${m.curYear}</small>`}</h4>${hist ? `<table class="table slim">${hist}</table>` : empty(rec.all ? 'Noch keine Auftritte auf der Card.' : `In Jahr ${m.curYear} noch keine Auftritte.`)}`;
   };
 
@@ -700,6 +720,13 @@ window.KHW = window.KHW || {};
     K.rebuild();
   });
 
+  document.addEventListener('change',e=>{
+    const el=e.target,name=el.dataset?.wmomentum;if(name===undefined||!K.admin?.on)return;
+    const w=K.model?.byName.get(name),v=Number(el.value);if(!w)return;
+    if(el.value.trim()===''||!Number.isInteger(v)||v< -100||v>100){el.value=w.momentum||0;K.toast('Momentum: ganzzahlig zwischen −100 und +100.');return;}
+    if(v===w.momentum)return;K.store.update(st=>K.momentum.setValue(st,w,K.model.curWeek,v));K.rebuild();
+  });
+
   /* ───────────── Wrestler umbenennen ─────────────
      Wrestler aus der Tabelle: store.renames { Originalname: neuer Name } (model.js wendet das überall an).
      Selbst aufgenommene: direkt in store.added. Gespeicherte Änderungen, Teams, Stables, Matches, Titelwechsel
@@ -708,11 +735,12 @@ window.KHW = window.KHW || {};
     const m = K.model, name = String(newName || '').replace(/\s+/g, ' ').trim();
     if (!(K.admin && K.admin.on)) return false;   // nur im Admin-Modus
     if (!m || !m.byName.has(oldName) || !name || name === oldName) return false;
-    if (m.byName.has(name) || (m.teamByName && m.teamByName.has(name))) { K.toast(`„${name}“ gibt es schon.`); return false; }
+    if (m.byName.has(name) || K.store.state.wrestlers[name]?.deleted || (m.teamByName && m.teamByName.has(name))) { K.toast(`„${name}“ gibt es schon.`); return false; }
     if (/[,&]/.test(name)) { K.toast('Komma und „&“ gehen im Namen nicht (sie trennen mehrere Namen).'); return false; }
     const swap = list => K.splitNames(list).map(n => (n === oldName ? name : n)).join(', ');
     K.store.update(st => {
       const w = m.byName.get(oldName);
+      if(!w.contracted)K.momentum?.changeMode(st,w,m.curWeek,"external");
       if (w.added) st.added = (st.added || []).map(x => (x.name === oldName ? Object.assign({}, x, { name }) : x));
       else {
         st.renames = st.renames || {};
@@ -757,7 +785,7 @@ window.KHW = window.KHW || {};
       fields: [
         { id: 'name', label: 'Name', placeholder: 'z. B. Rhea Ripley' },
         { id: 'gender', label: 'Geschlecht', type: 'select', value: 'm', options: [['m', 'Mann'], ['w', 'Frau']] },
-        { id: 'status', label: 'Status', type: 'select', value: 'Newcomer', options: K.STATUS.map(x => [x, x]) },
+        { id: 'status', label: 'Kaderstufe', type: 'select', value: 'Newcomer', options: K.STATUS.map(x => [x, x]) },
         { id: 'alignment', label: 'Ausrichtung', type: 'select', value: 'Face', options: [['Face', 'Face'], ['Heel', 'Heel'], ['', '–']] },
         { id: 'show', label: 'Show', type: 'select', value: '', options: shows.map(x => [x, x || 'keine (noch nicht unter Vertrag)']) },
         { id: 'promotion', label: 'Promotion', type: 'select', value: 'KHW', options: proms.map(x => [x, x]) },
@@ -770,12 +798,12 @@ window.KHW = window.KHW || {};
       if (!v) return;
       const name = v.name.trim();
       if (!name) { K.toast('Ohne Namen wurde niemand aufgenommen.'); return; }
-      if (m.byName.has(name) || m.roster.some(w => w.name.toLowerCase() === name.toLowerCase())) { K.toast(`${name} steht schon in der Datenbank.`); return; }
+      if (m.byName.has(name) || m.roster.some(w => w.name.toLowerCase() === name.toLowerCase()) || Object.entries(K.store.state.wrestlers).some(([n,p])=>p.deleted&&n.toLowerCase()===name.toLowerCase())) { K.toast(`${name} steht schon in der Datenbank.`); return; }
       const age=K.ageValue(v.age);
       if(String(v.age ?? '').trim()!=='' && age===null){K.toast('Bitte ein gültiges ganzzahliges Alter eingeben.');return;}
-      const w = { name, age, ageYear:age===null?null:m.curYear, hometown:String(v.hometown||'').trim(), gender: v.gender, status: v.status, alignment: v.alignment, show: v.show, promotion: v.promotion, gimmick: v.gimmick.trim(),
+      const w = { name, careerStatus:K.career.ACTIVE, age, ageYear:age===null?null:m.curYear, hometown:String(v.hometown||'').trim(), gender: v.gender, status: v.status, alignment: v.alignment, show: v.show, promotion: v.promotion, gimmick: v.gimmick.trim(),
         image: /^https?:\/\//.test(v.image.trim()) ? v.image.trim() : '', elo: 1000 };
-      K.store.update(st => { st.added = (st.added || []).concat(w); });
+      K.store.update(st => { st.added = (st.added || []).concat(w); K.momentum?.setValue(st,{...w,contracted:false},m.curWeek,0); });
       // Ohne Show würde der Filter „Aktiver Kader“ ihn verstecken: dann alle zeigen
       if (K.state.rf && K.state.rf.show === 'aktiv' && !w.show) K.state.rf.show = '';
       K.rebuild();

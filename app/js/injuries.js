@@ -19,15 +19,17 @@ window.KHW = window.KHW || {};
   K.injure = (name, o = {}) => {
     const m = K.model, w = m && m.byName.get(name);
     if (!w) return null;
-    let reason = (o.reason || '').trim();
-    if (!reason) { const hit = K.idbDrawSlot ? K.idbDrawSlot('injury.reason', m, { person: w }) : null; reason = hit ? hit.text : 'Verletzung'; }
-    const cur = m.show(m.currentShow) || m.dueShow;
-    const when = cur ? `${K.MONTHS[cur.date.month]}, Woche ${cur.date.week}` : '';
-    K.store.update(st => {
-      st.wrestlers[name] = Object.assign({}, st.wrestlers[name], { injury: reason, injuryCost: K.doctorCost(m), injuredAt: when, injurySource: o.source || '' });
+    const result=K.idbCommit(st=>{
+      if(st.wrestlers[name]?.injury)throw new Error(name+' wurde inzwischen als verletzt eingetragen.');
+      let reason=(o.reason||'').trim();
+      if(!reason){const hit=K.idbDrawSlot?.('injury.reason',m,{person:w});reason=hit?.text||'Verletzung';}
+      const cur=m.show(m.currentShow)||m.dueShow;
+      const when=cur?`${K.MONTHS[cur.date.month]}, Woche ${cur.date.week}`:'';
+      st.wrestlers[name]=Object.assign({},st.wrestlers[name],{injury:reason,injuryCost:K.doctorCost(m),injuredAt:when,injurySource:o.source||''});
+      return reason;
     });
-    K.rebuild();
-    return reason;
+    if(result?.then)return result.then(reason=>{K.rebuild();return reason;});
+    K.rebuild();return result;
   };
 
   /* ───────────── Regeln für die Card ─────────────
@@ -138,8 +140,8 @@ window.KHW = window.KHW || {};
       });
     } else if (b.dataset.inj === 'back') {
       // Nicht verfügbar entfernen: ohne Kosten
-      const name = b.dataset.name;
-      K.store.update(st => { st.wrestlers[name] = Object.assign({}, st.wrestlers[name], { unavailable: '', unavailableAt: '' }); });
+      const name = b.dataset.name, w=m.byName.get(name);
+      K.store.update(st => { st.wrestlers[name] = Object.assign({}, st.wrestlers[name], K.career?.isRetired(w)?{careerStatus:K.career.RETIRED}:{}, { unavailable: '', unavailableAt: '' }); });
       K.rebuild(); K.toast(`${name} ist wieder verfügbar`);
     } else if (b.dataset.inj === 'away') {
       // Nicht verfügbar wird nur von Hand gesetzt (z. B. Streik, Tournee, exklusiv bei einer anderen Liga)
@@ -167,13 +169,13 @@ window.KHW = window.KHW || {};
           { id: 'name', label: 'Wrestler', suggest: 'wrestlers', placeholder: 'Name eingeben …' },
           { id: 'reason', label: 'Grund (leer = aus der IDB-Liste „Verletzungen“ ziehen)', placeholder: 'z. B. Bänderriss im Knie' },
         ],
-      }).then(v => {
+      }).then(async v => {
         if (!v) return;
         const name = v.name.trim(), w = m.byName.get(name);
         if (!w) { K.toast(name ? `${name} steht nicht in der Datenbank.` : 'Kein Wrestler gewählt.'); return; }
         if (w.injury) { K.toast(`${name} ist schon verletzt (${w.injury}).`); return; }
-        const reason = K.injure(name, { reason: v.reason, source: 'von Hand' });
-        K.toast(`${name}: ${reason}`);
+        try{const reason=await K.injure(name,{reason:v.reason,source:'von Hand'});K.toast(`${name}: ${reason}`);}
+        catch(err){K.toast(err.message);K.rebuild();}
       });
     }
   });

@@ -27,6 +27,7 @@ window.KHW = window.KHW || {};
         'Main Event': { base: 3020, perMonth: 3160, lo: 6, hi: 12, step: 1450, tryOnce: 0.5,  tryMonths: 0.5 },
       },
       demands: { 'Newcomer': 0, 'Lowercard': 1, 'Midcard': 1, 'Uppercard': 2, 'Main Event': 2 },   // Forderungen in Angebot 1
+      momentumPercent: 50,  // maximaler Auf-/Abschlag für neue Angebote
       monthFactor: 2.5,     // Laufzeit-Preis: Monate × Faktor × Monatsbetrag
       altMarkup: 25,        // Angebot 2: so viel Prozent mehr Gehalt (dafür ein Zugeständnis)
       unavailable: 25,      // Einmalig: Wahrscheinlichkeit in %, dass der Wrestler gerade nicht verfügbar ist
@@ -122,6 +123,8 @@ window.KHW = window.KHW || {};
     /* Ranking: Status-Stufen nach Platz je Show und Geschlecht („TryOut|m“ …). Ohne Eintrag gelten die Farben der Tabelle.
        { unit: 'count' | 'pct', 'Main Event': n, Uppercard: n, Midcard: n, Lowercard: n } – wer danach kommt, ist Newcomer. */
     ranking: { bands: {} },
+    momentum: { weeks: 8, decay: 10, sensitivity: 100, absence: 3, comebackWeeks: 3, comebackMax: 20 },
+    externalSimulation: { externalSwing: 8, externalSpikeChance: 10, externalSpike: 22, externalMeanPull: 4, legendMomentumFactor: 25, promotionChangeChance: 0.5 },
 
     /* Store: null = Artikel aus der Tabelle (Finanzen G3:I19). Sonst [{ name, cost, discountable }] mit cost als Ausgabe (positiv). */
     store: null,
@@ -136,31 +139,46 @@ window.KHW = window.KHW || {};
   };
 
   const clone = v => (v === null || v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  // Ältere Spielstände/Exporte speichern externe Werte noch im Momentum-Bereich.
+  // Beim Lesen umgruppieren; keine rückwirkende Änderung bereits simulierter Spielwochen.
+  function migrateExternal(obj) {
+    const old = obj?.momentum;
+    if (!old || typeof old !== 'object') return obj || {};
+    const keys = ['externalSwing', 'externalSpikeChance', 'externalSpike'];
+    const carried = Object.fromEntries(keys.filter(k => Object.hasOwn(old, k)).map(k => [k, old[k]]));
+    if (!Object.keys(carried).length) return obj;
+    const momentum = { ...old };
+    keys.forEach(k => delete momentum[k]);
+    const next = { ...obj, externalSimulation: { ...carried, ...(obj.externalSimulation || {}) } };
+    if (Object.keys(momentum).length) next.momentum = momentum; else delete next.momentum;
+    return next;
+  }
   let over = {};
   const skey = () => (K.cloud ? K.cloud.key(KEY) : KEY);   // im Testmodus die Test-Kopie
-  function load() { try { over = JSON.parse(localStorage.getItem(skey()) || '{}') || {}; } catch (e) { over = {}; } }
+  function load() { try { over = migrateExternal(JSON.parse(localStorage.getItem(skey()) || '{}')); } catch (e) { over = {}; } }
   const local = () => { try { localStorage.setItem(skey(), JSON.stringify(over)); } catch (e) { /* nur bis zum Neuladen */ } };
   function save() { local(); if (K.cloud) K.cloud.changed('regelwerk'); }
   load();
-  if (K.cloud) K.cloud.register('regelwerk', 'khw_regelwerk', () => over, obj => { over = obj || {}; local(); }, local);
+  if (K.cloud) K.cloud.register('regelwerk', 'khw_regelwerk', () => over, obj => { over = migrateExternal(obj); local(); }, local);
 
   K.conf = {
     SECTIONS: Object.keys(DEFAULTS),
-    get: sec => (Object.prototype.hasOwnProperty.call(over, sec) ? over[sec] : DEFAULTS[sec]),
+    get: sec => { const values = migrateExternal(over); return Object.hasOwn(values, sec) ? values[sec] : DEFAULTS[sec]; },
     defaults: sec => clone(DEFAULTS[sec]),
-    changed: sec => Object.prototype.hasOwnProperty.call(over, sec),
+    changed: sec => Object.hasOwn(migrateExternal(over), sec),
     /** Bereich ändern: fn bekommt eine Kopie (oder base, falls der Bereich noch leer ist) und darf sie verändern. */
     edit(sec, fn, base) {
+      over = migrateExternal(over);
       const cur = K.conf.get(sec);
       const v = clone(cur === null || cur === undefined ? base : cur);
       const r = fn(v);
       over[sec] = r === undefined ? v : r;
       save();
     },
-    reset(sec) { delete over[sec]; save(); },
+    reset(sec) { over = migrateExternal(over); delete over[sec]; save(); },
     /** Für „Stand sichern/laden“. */
-    all: () => clone(over),
-    replace(obj) { over = clone(obj || {}); save(); },
+    all: () => clone(migrateExternal(over)),
+    replace(obj) { over = migrateExternal(clone(obj || {})); save(); },
   };
 
   // Änderungen aus einem anderen Tab übernehmen.

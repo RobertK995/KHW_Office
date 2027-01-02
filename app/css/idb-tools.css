@@ -10,12 +10,25 @@
 .idm-search { display: grid; gap: 5px; max-width: 470px; margin-bottom: 16px; }
 .idm-search span, .idm-hint { color: var(--muted); }
 .idm-hint { display: block; }
-.idm-results { display: grid; gap: 12px; }
-.idm-slot { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
-.idm-slot > div { min-width: 0; }
+.idm-results { display: grid; gap: 16px; }
+.idm-area > .card-h h3 { font-size: 20px; font-weight: 600; }
+.idm-slot { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+.idm-slot > div { flex: 1 1 180px; min-width: 0; }
 .idm-slot + .idm-slot { border-top: 1px solid var(--line); }
-.idm-combo-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 14px 0 6px; }
-.idm-combo { padding: 8px 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; }
-.idm-combo .combo-h b { min-width: 0; overflow-wrap: anywhere; }
+.idm-slot-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.idm-slot-name small { font-weight: 400; }
+.idm-hint { margin-top: 3px; }
+.idm-combo-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.idm-combo-title h4 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+.idm-combo-title small { font-weight: 400; }
+.idm-combo { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.idm-combo > .combo-h { padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.idm-combo-name { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; margin: 0; font-size: 16px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: normal; }
+.idm-combo-body { padding: 0 14px; }
+.idm-combo-body .idm-slot-name { font-size: 13px; }
+.idm-slot .map-chips { gap: 4px; margin-top: 6px; }
+.idm-slot .chip.map-chip { height: auto; min-height: 24px; padding-top: 2px; padding-bottom: 2px; white-space: normal; font-size: 12px; font-weight: 400; background: var(--surface-2); color: var(--muted); }
+.idm-list-name { min-width: 0; overflow-wrap: anywhere; }
+.idm-slot .map-chip button { flex-shrink: 0; }
 .idm-advanced { margin-top: 14px; }
 .idm-advanced summary { cursor: pointer; padding: 12px 20px; font-weight: 600; }

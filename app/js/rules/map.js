@@ -89,7 +89,8 @@
       kosten:K.eur?K.eur(quote.cost):String(quote.cost),skillpunkte:K.fmt?K.fmt(quote.skill):String(quote.skill)};
   }
   function attempt(group, id, name, model, expected, regionName = group.name) {
-    const state = K.store.state, c = config(), done = contactHistory(state, group);
+    return (K.idbCommit||((fn)=>{let r;K.store.update(st=>{r=fn(st);});return r;}))(state=>{
+    const c = config(), done = contactHistory(state, group);
     if (!countryOpen(state, group.country || 'de')) return { error: 'Dieses Land ist noch gesperrt.' };
     if (unlocked(state, group) || done.some(a => a.contact === id) || !group.contacts.some(x => x[0] === id)) return { error: 'Dieser Kontakt ist nicht mehr verfügbar.' };
     const { cost, skill } = quote(group, id, c);
@@ -108,11 +109,10 @@
         turns: result === 'success' ? [{ who: 'ki', text: `Eure Anfrage war erfolgreich. Das Gebiet ${regionName} ist jetzt freigeschaltet.`, at: Date.now() }] : [] };
       if (result === 'surprise') Object.assign(rec.mail, { status: 'open', mapIdea: idea, mapRegion: regionName });
     }
-    K.store.update(s => {
-      s.map = Object.assign({}, s.map);
-      s.map[group.id] = { ...s.map[group.id], attempts: forGroup(s, group.id).concat(rec) };
-    });
+    state.map = Object.assign({}, state.map);
+    state.map[group.id] = { ...state.map[group.id], attempts: forGroup(state, group.id).concat(rec) };
     return rec;
+    });
   }
   function deleteNotice(s, id) {
     for (const group of Object.values(s.map || {})) {

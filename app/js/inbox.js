@@ -66,10 +66,19 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Zutaten aus dem IDB ───────────── */
   // Einträge, deren Variable gerade niemanden findet („[kein passender Wrestler]“), werden verworfen und neu gezogen
-  const draw = (slot, m) => {
-    for (let i = 0; i < 6; i++) { const h = K.idbDrawSlot ? K.idbDrawSlot(slot, m, {}) : null; if (!h) return ''; if (!/\[kein passende/.test(h.text)) return h.text; }
-    return '';
+  const drawItem = (slot,m,opts={}) => {
+    // New context-dependent variables already skip the entire entry in IDB. Keep legacy invalid-placeholder handling.
+    const exclude=[...(opts.exclude||[])];
+    for(let i=0;i<6;i++){
+      const h=K.idbDrawSlot?.(slot,m,{...opts,exclude,defer:true});
+      if(!h)return null;
+      if(!/\[kein passende/.test(h.text))return h;
+      if(h.id==null||exclude.includes(h.id))return null;
+      exclude.push(h.id);
+    }
+    return null;
   };
+  const draw=(slot,m)=>K.idbAccept(drawItem(slot,m))?.text||'';
   const pickWeighted = w => { const e = Object.entries(w), sum = e.reduce((s, [, v]) => s + Number(v || 0), 0); let r = K.random() * sum; for (const [k, v] of e) { r -= Number(v || 0); if (r < 0) return k; } return e[0][0]; };
   const nameOf = text => String(text).replace(/\s*\(.*\)\s*$/, '').trim();   // „Bones (hat verloren)“ → „Bones“
   /** Wrestler hinter einem Text: genannte Wrestler und Mitglieder genannter Teams. */
@@ -98,8 +107,17 @@ window.KHW = window.KHW || {};
     const pool = K.idbApi.combos().filter(c => c.kind === kind && Number(c.weight) > 0 && ['a', 'b'].every(s => (links[slot(c, s)] || []).length));
     while (pool.length) {
       const pick = pickWeighted(Object.fromEntries(pool.map((c, i) => [i, c.weight])));
-      const c = pool.splice(Number(pick), 1)[0], a = draw(slot(c, 'a'), m), b = draw(slot(c, 'b'), m);
-      if (a && b) return { combo: c.name, a, b };
+      const c=pool.splice(Number(pick),1)[0],excluded=[];
+      // Only B receives the explicitly chosen sender. Generic variables don't read this context.
+      // If every topic is incompatible, try another sender or another combination, never fabricate a topic.
+      while(true){
+        const a=drawItem(slot(c,'a'),m,{exclude:excluded});if(!a?.text)break;
+        const sender=K.idbSenderContext?.(m,a.text,kind)||null;
+        const b=drawItem(slot(c,'b'),m,{sender,omitOnce:a.onceKeys||[]});
+        if(b?.text){K.idbAccept(a);K.idbAccept(b);return {combo:c.name,a:a.text,b:b.text};}
+        if(a.id==null||excluded.includes(a.id))break;
+        excluded.push(a.id);
+      }
     }
     return null;
   }
@@ -127,10 +145,15 @@ window.KHW = window.KHW || {};
     // Mails bevorzugt: Gibt es von einer anderen Art mehr als Mails, wird daraus eine Mail
     const cnt = k => kinds.filter(x => x === k).length;
     for (let i = 0; i < kinds.length; i++) if (kinds[i] !== 'mail' && cnt(kinds[i]) > cnt('mail')) kinds[i] = 'mail';
-    const made = kinds.map(k => makeItem(k, m, s)).filter(Boolean);
-    if (!made.length) return [];
-    K.store.update(st => { st.inbox = (st.inbox || []).concat(made); });
-    return made;
+    const create=st=>{
+      // Retrying a failed conditional save must never duplicate a successfully generated batch.
+      if(s&&st.idbPostShow?.[String(s.key)])return [];
+      const made=kinds.map(k=>makeItem(k,m,s)).filter(Boolean);
+      if(made.length)st.inbox=(st.inbox||[]).concat(made);
+      if(s){st.idbPostShow=st.idbPostShow||{};st.idbPostShow[String(s.key)]=true;}
+      return made;
+    };
+    return K.idbCommit(create);
   }
 
   /* ───────────── Anfrage an die KI ───────────── */
@@ -139,7 +162,7 @@ window.KHW = window.KHW || {};
     const mem = ((K.store.state.memory || {})[n] || []).slice(-2).map(x => x.text).join('; ');
     return `${w.name}: ${[w.status, w.show ? 'bei ' + w.show : w.promotion ? 'bei ' + w.promotion : 'ohne Liga', w.alignment, w.gimmick ? 'Gimmick ' + w.gimmick : '',
       w.teams && w.teams.length ? 'Team ' + w.teams.join('/') : '', w.storyline ? 'Storyline ' + w.storyline : '', w.injury ? 'verletzt (' + w.injury + ')' : '',
-      w.titles.length ? 'hält ' + w.titles.join('/') : '', mem ? 'erinnert sich: ' + mem : ''].filter(Boolean).join(', ')}.`;
+      w.titles.length ? 'hält ' + w.titles.join('/') : '', mem ? 'erinnert sich: ' + mem : ''].filter(Boolean).join(', ')}. ${K.momentum?.context(m,w) || ''}`;
   }
   function lastShow(m) {
     const s = m.shows.slice().reverse().find(x => x.ended && x.hasContent);
@@ -161,12 +184,21 @@ window.KHW = window.KHW || {};
           : { role: 'user', content: `Knight & Hustler antworten: „${t.text}“${rollText(t)}\nSchreibe die Antwort von ${it.who} und beantworte die Rückfragen zur Aufgabe.` }),
       ];
     }
-    const sys = `${c.system} Antworte mit höchstens ${n} Sätzen.`;
     const multiple = multiMeeting(it);
-    const contextPeople = multiple ? meetingPeople(m, it.who) : (it.people || []).slice(0, 2);
+    // Nur eine exakte Zuordnung zum Kader (oder Team) macht den Absender zum Wrestler.
+    // Erwähnungen im Betreff oder Namen einer Organisation sind keine Rollen-Zuordnung.
+    const speakers = it.kind === 'news' ? [] : [...new Set(meetingNames(it.who || '').flatMap(name => {
+      const n = nameOf(name);
+      return m.byName.has(n) ? [n] : (K.teamMembers(m,n) || []).filter(p=>m.byName.has(p));
+    }))];
+    const mentioned = [...new Set([...(it.people || []), ...peopleIn(m, String(it.topic || it.reason || it.headline || ''))])].filter(p=>m.byName.has(p));
+    const contextPeople = multiple ? [...new Set([...meetingPeople(m,it.who),...mentioned.slice(0,2)])] : [...new Set([...speakers,...mentioned.slice(0,2)])];
+    const momentumRule = !contextPeople.length ? '' : speakers.length ? K.momentum?.promptRule || '' : K.momentum?.observerRule || '';
+    const roleInfo = contextPeople.length ? (speakers.length ? `Wrestler als Gesprächspartner (nur diese eigene Haltung): ${speakers.join(', ')}. Andere Beteiligte haben kein Wrestler-Momentum.` : `Absender/Quelle ${it.source || it.who || 'unbekannt'} ist kein Wrestler; Momentum nur Hintergrund zu erwähnten Wrestlern.`) : '';
+    const sys = `${c.system} ${momentumRule} Antworte mit höchstens ${n} Sätzen.`;
     const remember = !multiple && (it.people || []).length;
     const ctx = [`Stand: ${K.MONTHS[m.curDate.month]} Woche ${m.curDate.week}, Jahr ${m.curDate.year}.`,
-      (it.kind === 'news' || it.ctxShow || it.group === 'khw') ? lastShow(m) : '', ...contextPeople.map(p => personCard(m, p))].filter(Boolean).join('\n');
+      (it.kind === 'news' || it.ctxShow || it.group === 'khw') ? lastShow(m) : '', roleInfo, ...contextPeople.map(p => personCard(m, p))].filter(Boolean).join('\n');
     const skillNames = skills(m).map(s => s.name).join(', ');
     const tags = it.kind === 'news' ? '' : `\nWenn Knight & Hustler reagieren müssen, letzte Zeile: [Probe: 1–2 aus ${skillNames}].${remember ? ` Ändert sich die Haltung von ${it.who} merklich, zusätzlich eine Zeile [Merken: höchstens 8 Wörter].` : ''}`;
     // In Folgerunden nur der kurze Hinweis (die Liste der Fertigkeiten steht schon in der ersten Nachricht)
@@ -523,5 +555,5 @@ window.KHW = window.KHW || {};
   const saveDraft = id => { const ta = document.getElementById('ib-text-' + id); if (ta) { K.state.ibDraft = K.state.ibDraft || {}; K.state.ibDraft[id] = ta.value; } };
   document.addEventListener('input', e => { const x = /^ib-text-(.+)$/.exec(e.target.id || ''); if (x) saveDraft(x[1]); });
 
-  K.inbox = { afterShow, generate, buildMessages, items, DEVICE, planStatus, meetingPeople };
+  K.inbox = { afterShow, generate, buildMessages, items, DEVICE, planStatus, meetingPeople, drawCombo };
 })(window.KHW);

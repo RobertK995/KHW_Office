@@ -264,7 +264,9 @@ button.chip { border: 0; cursor: pointer; font-family: inherit; height: 30px; ga
 .idb-entries { list-style: none; margin: 0; padding: 0; } .idb-entries li { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .idb-entries li:hover { background: var(--surface-2); } .idb-entries li.active { background: var(--accent-soft); } .idb-entries li.none { cursor: default; color: var(--muted); }
 .idb-entries li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.idb-editor .card-h > div { display: flex; align-items: center; }
+.idb-editor .card-h > div { display: flex; align-items: center; gap: 12px; }
+.idb-once { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; cursor: pointer; white-space: nowrap; } .idb-once input { accent-color: var(--accent); }
+.idb-preview-controls { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 8px; } .idb-preview-controls summary { font-size: 13px; cursor: pointer; color: var(--muted); } .idb-preview-controls > small { display: block; margin: 8px 0; } .idb-preview-controls .idb-fields { margin: 8px 0 0; }
 /* Der Editor bleibt beim Scrollen durch die lange Eintragsliste oben stehen */
 .idb-editor { background: var(--solid); position: sticky; top: 76px; z-index: 4; max-height: calc(100vh - 92px); overflow-y: auto; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
 
@@ -913,3 +915,14 @@ a.chip.hurt-chip.big, a.chip.away-chip.big { display: inline-flex; margin: 0 6px
 .rv-table .chip { margin: 1px 4px 1px 0; }
 .rv-none { padding: 20px; margin: 0; }
 @media (max-width: 1100px) { .rv-list { overflow-x: auto; } .rv-table { min-width: 940px; } .rv-table thead th { position: static; } }
+
+/* Momentum: ruhige Darstellung in der bestehenden Akzentfarbe, feste Nulllinie. */
+.momentum-value { color: var(--accent); font-variant-numeric: tabular-nums; }
+.momentum-curve polyline { stroke: var(--accent); } .momentum-curve circle { fill: var(--accent); }
+.momentum-zero { stroke: var(--muted); stroke-opacity: .38; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 3; }
+.momentum-curve svg { height: 76px; } .momentum-axis { fill: var(--muted); font: 9px var(--mono); }
+.rw-rule-tabs { flex-wrap: wrap; max-width: 100%; } .rw-rule-tabs button { flex: 0 0 auto; }
+
+/* IDB categories reuse the existing segment switch and field design. */
+.idb-var-tabs { flex-wrap: wrap; max-width: 100%; margin-bottom: 10px; }
+.idb-sender-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; } .idb-sender-preview .field { min-width: 140px; }

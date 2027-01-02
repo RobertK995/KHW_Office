@@ -10,6 +10,54 @@ window.KHW = window.KHW || {};
   const icon = n => `<span class="ms">${n}</span>`;
   const STORE = 'khw.idb';
   const rnd = list => K.pick(list);   // echter Zufall (store.js)
+  const live = () => !!K.cloud?.on && !!K.cloud.ready && K.cloud.status === 'verbunden' && !K.cloud.testMode;
+  // A generation token, not a row number: an admin may recreate/import an entry with the same numeric ID.
+  const legacyKey=(l,e)=>{let h=2166136261;for(const c of String(e.text))h=Math.imul(h^c.charCodeAt(0),16777619);return 'legacy:'+l.id+':'+e.id+':'+(h>>>0).toString(36);};
+  const onceKey = (l,e) => e.once ? String(e.onceId || legacyKey(l,e)) : null;
+  let scope = null;
+  const consumed = (key,st=scope?.state||K.store?.state) => !!(key && st?.idbConsumed?.[key]);
+  const available = (l,e,omit=[]) => {const k=onceKey(l,e);return !consumed(k)&&!(scope?.used.has(k))&&!omit.includes(k);};
+  const visible = l => l.entries.filter(e=>!consumed(onceKey(l,e),K.store?.state));
+  // Draws alone (including previews) never consume entries. A successful game action writes a marker
+  // together with its result in the existing guarded stand transaction. Conflicting draws both use the same key.
+  K.idbAccept = hit => { if(scope)for(const k of hit?.onceKeys||[])scope.used.add(k); return hit; };
+  K.idbAcceptText=(slots,text)=>{
+    const ids=new Set(slots.flatMap(slot=>links()[slot]||[]));
+    const pool=load().lists.filter(l=>ids.has(l.id)).flatMap(l=>l.entries.filter(e=>e.text.trim()===text&&available(l,e)).map(e=>[l,e]));
+    if(pool.some(([,e])=>!e.once)||!pool.length)return;
+    const [l,e]=pool[0];K.idbAccept({onceKeys:[onceKey(l,e)]});
+  };
+  K.idbScope = (st,fn,enabled=live()) => {
+    if(!enabled)return fn();
+    if(scope)throw new Error('IDB-Ziehungen dürfen nicht gleichzeitig verschachtelt gespeichert werden.');
+    scope={state:st,used:new Set()};
+    try{
+      const result=fn();
+      if(scope.used.size){
+        st.idbConsumed=st.idbConsumed||{};
+        scope.used.forEach(k=>{st.idbConsumed[k]=true;});
+      }
+      return result;
+    }finally{scope=null;}
+  };
+  K.idbCommit = (fn,guards=[]) => {
+    if(!live()){let result; K.store.update(st=>{result=fn(st);});return result;}
+    return K.store.venueTransaction(st=>{if(!live())throw new Error('Die Verbindung wurde unterbrochen. Bitte erneut versuchen.');return K.idbScope(st,()=>fn(st),true);},guards).then(result=>{
+      // Physical deletion is secondary; the committed marker prevents replay even if cleanup has to wait.
+      K.idbCleanup();
+      return result;
+    });
+  };
+  let cleaning=false;
+  K.idbCleanup=async()=>{
+    if(cleaning||!live()||!K.cloud.pruneIdb||!K.store?.state?.idbConsumed||!load().lists.some(l=>l.entries.some(e=>consumed(onceKey(l,e),K.store?.state))))return;
+    cleaning=true;
+    try{await K.cloud.pruneIdb(l=>l.entries.filter(e=>!consumed(onceKey(l,e),K.store?.state)));}
+    catch(e){console.warn('IDB: Einmalige Einträge werden beim nächsten Abgleich bereinigt.',e);}
+    finally{cleaning=false;}
+  };
+  K.afterRender=K.afterRender||[];
+  K.afterRender.push(()=>{if(live())K.idbCleanup();});
 
   /* ───────────── Daten ───────────── */
   let db = null;
@@ -84,7 +132,7 @@ window.KHW = window.KHW || {};
   const listCollator = new Intl.Collator('de', { sensitivity: 'base' });
   const sortLists = lists => [...lists].sort((a, b) => listCollator.compare(listLabel(a), listLabel(b)) || a.id - b.id);
   const listOf = st => load().lists.find(l => l.id === st.idbList) || sortLists(load().lists)[0] || null;
-  const entryOf = (st, list) => list ? list.entries.find(e => e.id === st.idbEntry) || null : null;
+  const entryOf = (st, list) => list ? visible(list).find(e => e.id === st.idbEntry) || null : null;
 
   /* ───────────── Variablen ─────────────
      Schreibweise:  {funktion:parameter=wert;parameter=wert}
@@ -115,12 +163,56 @@ window.KHW = window.KHW || {};
     return { land:v.land,stadt:v.stadt,halle:v.labelAtClose || K.mapVenues?.venueDetails?.(v)?.label || v.halle, datum:dates(s.date),typ:s.type };
   }
   const matchHome=(w,filter)=>!String(filter??'').trim() || String(w?.hometown||'').toLocaleLowerCase('de').includes(String(filter).trim().toLocaleLowerCase('de'));
+  // Momentum uses the same fixed bands as the contract profile; legacy fields/parameters remain untouched.
+  const MOMENTUM_FILTERS = ['', ['hype','Aktuell im Hype (+60 bis +100)'], ['beliebt','Eher beliebt (+20 bis +59)'], ['neutral','Neutral (−19 bis +19)'], ['abkuehlend','Faninteresse lässt nach (−59 bis −20)'], ['vergessen','In Vergessenheit geraten (−100 bis −60)']];
+  const momentumValue=w=>Number.isFinite(w?.momentum)?w.momentum:null;
+  const momentumBand=v=>v>=60?'hype':v>=20?'beliebt':v<=-60?'vergessen':v<=-20?'abkuehlend':'neutral';
+  const matchMomentum=(w,p)=>{
+    const hasMin=p.momentummin!==undefined&&p.momentummin!=='',hasMax=p.momentummax!==undefined&&p.momentummax!=='';
+    if(!p.momentum&&!hasMin&&!hasMax)return true;
+    const v=momentumValue(w),lo=hasMin?Number(p.momentummin):-100,hi=hasMax?Number(p.momentummax):100;
+    return v!==null&&Number.isFinite(lo)&&Number.isFinite(hi)&&lo<=hi&&v>=lo&&v<=hi&&(!p.momentum||momentumBand(v)===p.momentum);
+  };
+  // Min/max bleiben für bereits geschriebene Variablen gültig, werden aber nicht mehr angeboten.
+  const momentumParams=()=>[['momentum','Momentum-Stufe',MOMENTUM_FILTERS]];
+  const careerParams=()=>[['karrierestatus','Karriere Status',['',...K.career.filters]]];
+  const matchCareer=(w,p)=>K.career.matches(w,p.karrierestatus);
+  // Ereignisse werden aus real abgeschlossenen Verträgen oder protokollierten Kaderwechseln gezogen, niemals erfunden.
+  const EVENT_TYPES=[['','Alle Kaderereignisse'],['neuvertrag','Neuer Zeitvertrag'],['verlaengerung','Vertragsverlängerung'],['einmalig','Einmaliger Vertrag'],['entlassung','Entlassung'],['promotionwechsel','Promotionwechsel']];
+  const EVENT_FIELDS=['name','art','datum','show','gehalt','laufzeit','vertragsende','promotionvorher','promotion'];
+  const weekOfContract=(m,c)=>{
+    if(Number.isInteger(c.signedWeek))return c.signedWeek;
+    const s=m.show?.(c.signedAt)||m.shows?.find(s=>String(s.key)===String(c.signedAt));
+    const d=s?.date;
+    return d&&Number.isInteger(d.year)&&Number.isInteger(d.month)&&Number.isInteger(d.week)?(d.year*12+d.month)*4+d.week-1:null;
+  };
+  function rosterEvents(m){
+    const st=K.store?.state||{},all=[];
+    for(const c of st.contracts||[]){
+      const name=K.rn?K.rn(c.person):c.person,w=m.byName.get(name),week=weekOfContract(m,c);
+      if(!w||week===null)continue;
+      const kind=c.duration==='Einmalig'?'einmalig':c.extended?'verlaengerung':'neuvertrag';
+      const e={name,kind,week,art:kind==='einmalig'?'Einmaliger Vertrag':kind==='verlaengerung'?'Vertragsverlängerung':'Neuer Vertrag',show:c.show,gehalt:Number.isFinite(c.price)?K.eur(c.price):null,laufzeit:c.duration==='Einmalig'?'Einmalig':c.duration?c.duration+' Monate':null,vertragsende:c.endMonth||null,promotionvorher:c.promotionFrom||null,promotion:c.promotionTo||null};
+      all.push(e);
+    }
+    for(const w of m.roster)for(const e of (st.wrestlers?.[w.name]?.promotionHistory||w.promotionHistory||[])){
+      if(!Number.isInteger(e.week)||(!e.to&&e.reason!=='entlassung'))continue;
+      const kind=e.reason==='entlassung'?'entlassung':'promotionwechsel';
+      all.push({name:w.name,kind,week:e.week,art:kind==='entlassung'?'Entlassung':'Promotionwechsel',promotionvorher:e.from||null,promotion:e.to,changed:e.from!==e.to});
+    }
+    return all.map(e=>({...e,datum:K.weekText?K.weekText(e.week,m.curYear):'Woche '+e.week}));
+  }
+  const eventMatches=(e,p,m)=>{
+    const n=p.wochen===undefined||p.wochen===''?4:Number(p.wochen);
+    return Number.isInteger(n)&&n>=1&&n<=48&&Number.isInteger(m.curWeek)&&e.week<=m.curWeek&&m.curWeek-e.week<n&&(!p.art||(p.art==='promotionwechsel'?(e.kind==='promotionwechsel'||e.kind==='entlassung'&&e.changed):e.kind===p.art));
+  };
   const W_FIELDS = {
     name: w => w.name, gimmick: w => w.gimmick, tagteam: w => w.tagTeam,
     stable: w => w.stable, titel: w => w.titles.join(', '), status: w => w.status, show: w => w.show, ausrichtung: w => w.alignment,
-    promotion: w => w.promotion, verletzung: w => w.injury, storyline: w => w.storyline, vertragsende: w => w.contractEnd,
+    promotion: w => K.career.legacyPromotion(w), karrierestatus:w=>K.career.label(w), verletzung: w => w.injury, storyline: w => w.storyline, vertragsende: w => w.contractEnd,
     geschlecht: w => w.gender, besonderheiten: w => w.notes,
     elo: w => Number.isFinite(w.elo) ? K.fmt(w.elo,1) : null, restmonate: restMonths, vertragsstatus: contractStatus,
+    momentum: w=>momentumValue(w)===null?null:K.momentum?.signed(momentumValue(w))??String(momentumValue(w)), momentumstufe:w=>momentumValue(w)===null?null:K.momentum?.label(momentumValue(w))??momentumBand(momentumValue(w)),
     nichtverfuegbar: w => w.unavailable, alter: w => Number.isSafeInteger(w.age)&&w.age>0?w.age:null, heimatort: w=>w.hometown,
   };
   const eq = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -135,28 +227,129 @@ window.KHW = window.KHW || {};
     return K.fmt(x, step && step < 1 ? 2 : x % 1 ? 2 : 0);
   };
 
+  // Read-only, domain-backed IDB records. Nothing is booked, started, or generated here.
+  const HALL_FIELDS=['name','halle','hallentyp','stadt','land','preis','nutzungen','frei','reserviert','verbraucht','status'];
+  const HALL_STATES=[['frei','Noch nutzbares Paket'],['belegt','Keine freie Nutzung, Reservierungen offen'],['aufgebraucht','Paket aufgebraucht'],['alle','Alle Pakete']];
+  const MEET_FIELDS=['name','teilnehmer','ort','datum','thema','ergebnis','status','show'];
+  const MEET_STATES=[['geplant','Geplant / noch nicht gestartet'],['abgeschlossen','Abgeschlossen (eigene Termine)'],['alle','Alle passenden eigenen Termine']];
+  const THREAD_FIELDS=['name','art','beschreibung','datum','person','halle','stadt','frei','restmonate','teilnehmer','ort'];
+  const THREAD_TYPES=[['','Alle offenen Fäden'],['vertrag','Auslaufender Vertrag'],['halle','Letzte Hallennutzung / Verlängerung'],['termin','Anstehender Termin']];
+  const WEEK_OPTIONS=[['','Standard'],['1','1 Spielwoche'],['2','2 Spielwochen'],['4','4 Spielwochen'],['8','8 Spielwochen'],['12','12 Spielwochen'],['alle','Alle']];
+  const trim=v=>String(v??'').trim();
+  const exact=(a,b)=>trim(a).toLocaleLowerCase('de')===trim(b).toLocaleLowerCase('de');
+  const distinct=a=>[...new Set(a.filter(Boolean))];
+  const namesOf=text=>K.splitNames?K.splitNames(String(text||'')):String(text||'').split(',').map(trim).filter(Boolean);
+  function senderContext(m,text,kind){
+    const raw=trim(text);if(!raw)return null;
+    const short=raw.replace(/\s*\(.*\)\s*$/,'').trim();
+    const w=m.byName?.get(raw)||m.byName?.get(short)||null;
+    const teamMembers=w?[]:K.teamMembers?.(m,short)||[];
+    const group=!w&&!teamMembers.length&&kind==='meet'&&namesOf(short).length>1;
+    const members=group?distinct(namesOf(short).flatMap(n=>[n,...(K.teamMembers?.(m,n)||[])])):teamMembers;
+    return {name:w?.name||short,raw,kind,wrestler:w,team:teamMembers.length?short:null,group,members};
+  }
+  K.idbSenderContext=senderContext;
+  const senderNames=sender=>sender?distinct([sender.name,...(sender.members||[])]):[];
+  const senderPersonMatches=(name,sender)=>senderNames(sender).some(n=>exact(n,name));
+  const hasValue=v=>v!==null&&v!==undefined&&v!=='';
+  const weekOfDate=d=>d&&Number.isInteger(d.year)&&Number.isInteger(d.month)&&Number.isInteger(d.week)?(d.year*12+d.month)*4+d.week-1:null;
+  const showByKey=(m,key)=>m.show?.(key)||m.shows?.find(s=>String(s.key)===String(key));
+  const validWeek=(wk,now,p,mode)=>{
+    const n=p.wochen==='alle'?Infinity:p.wochen?Number(p.wochen):mode==='past'?4:Infinity;
+    if(wk===null||wk===undefined||!Number.isInteger(now)||!(n>0))return false;
+    return mode==='past'?wk<=now&&now-wk<n:Math.abs(wk-now)<n;
+  };
+  function hallRecords(m){
+    const st=K.store?.state||{}, api=K.venueRental;
+    if(!api?.dealsOf||!api?.usage)return [];
+    return api.dealsOf(st).filter(d=>d.mode==='bundle'&&Number.isFinite(d.count)&&d.count>0&&d.venue).map(d=>{
+      const u=api.usage(st,d),v=d.venue;
+      const loc=api.findVenue?.(st,v.cityId,v.halle),hall=d.hallName||loc?.hall?.customName||loc?.hall?.name||v.halle;
+      const status=u.used>=d.count?'aufgebraucht':u.free===0?'belegt':'frei';
+      const recentUse=Object.entries(st.venueRentals?.claims||{}).filter(([,c])=>c.dealId===d.id&&c.used).map(([key])=>weekOfDate(showByKey(m,key)?.date)).filter(Number.isInteger).sort((a,b)=>b-a)[0]??null;
+      return {id:d.id,venueKey:JSON.stringify([v.countryId||v.land,v.cityId||v.stadt,v.halle]),name:hall,halle:hall,hallentyp:loc?.hall?.typeName||K.rules?.show?.hallLabel?.(v.halle)||v.halle,stadt:v.stadt,land:v.land,preis:Number.isFinite(d.price)?K.eur(d.price):null,nutzungen:d.count,frei:u.free,reserviert:u.reserved,verbraucht:u.used,status:status==='frei'?'Noch nutzbar':status==='belegt'?'Keine freie Nutzung':'Aufgebraucht',state:status,recentUse};
+    }).filter(e=>e.halle);
+  }
+  const hallForSender=(e,sender,all)=>{
+    if(!sender||sender.wrestler||sender.team||sender.group)return false;
+    if([e.stadt+' · '+e.halle,e.halle+' · '+e.stadt].some(n=>exact(n,sender.name)))return true;
+    return exact(e.halle,sender.name)&&new Set(all.filter(h=>exact(h.halle,sender.name)).map(h=>h.venueKey)).size===1;
+  };
+  function ownMeetRecords(m){
+    return (K.store?.state?.inbox||[]).filter(it=>it.kind==='meet'&&it.origin==='own').flatMap(it=>{
+      const target=it.plan?showByKey(m,it.plan.showKey):null;
+      if(it.plan&&!target)return []; // deleted/invalid target must never be treated as an appointment
+      const planned=!!it.plan,completed=!planned&&it.status==='done'&&(it.turns||[]).some(t=>t.who==='us');
+      if(!planned&&!completed)return [];
+      const actual=planned?target:showByKey(m,it.plannedShowKey||it.showKey);
+      const wk=planned?weekOfDate(target.date):Number.isInteger(it.created)?it.created:weekOfDate(actual?.date);
+      if(!Number.isInteger(wk))return [];
+      const names=distinct([...namesOf(it.who),...(it.people||[])]);
+      const first=planned?it.plan.text:(it.turns||[]).find(t=>t.who==='us')?.text;
+      const last=completed?(it.turns||[]).filter(t=>t.who==='ki').at(-1)?.text:null;
+      return [{id:it.id,name:it.title||it.who,teilnehmer:it.who,ort:it.place,datum:actual?dates(actual.date):K.weekText(wk,m.curYear),thema:trim(first).slice(0,400)||null,ergebnis:trim(last).slice(0,400)||null,status:planned?(target.ended||target.state==='current'||target===m.dueShow?'Fällig':'Geplant'):'Abgeschlossen',state:planned?'geplant':'abgeschlossen',show:actual?.name||actual?.seriesLabel||actual?.type||null,week:wk,names}];
+    });
+  }
+  const meetForSender=(e,sender)=>senderNames(sender).some(n=>e.names.some(p=>exact(n,p)));
+  const meetMatches=(e,p,m)=>((p.status||'geplant')==='alle'||e.state===(p.status||'geplant'))&&validWeek(e.week,m.curWeek,p,e.state==='abgeschlossen'?'past':'future');
+  function openThreads(m){
+    const contract=m.roster.filter(w=>{const n=restMonths(w,m);return n>0&&n<=2;}).map(w=>({name:w.name,person:w.name,kind:'vertrag',art:'Auslaufender Vertrag',datum:w.contractEnd,restmonate:restMonths(w,m),beschreibung:`${w.name} befindet sich im ${restMonths(w,m)===1?'letzten':'vorletzten'} Vertragsmonat.`}));
+    const hall=hallRecords(m).filter(h=>h.frei===1||h.state==='aufgebraucht'&&validWeek(h.recentUse,m.curWeek,{wochen:4},'past')).map(h=>({...h,kind:'halle',art:h.frei===1?'Letzte freie Hallennutzung':'Hallenpaket aufgebraucht',beschreibung:h.frei===1?`Für ${h.halle} in ${h.stadt} ist noch eine Nutzung frei.`:`Das Hallenpaket für ${h.halle} in ${h.stadt} ist aufgebraucht.`}));
+    const meets=ownMeetRecords(m).filter(t=>t.state==='geplant'&&validWeek(t.week,m.curWeek,{wochen:4},'future')).map(t=>({...t,name:t.teilnehmer,kind:'termin',art:'Anstehender Termin',beschreibung:`Treffen mit ${t.teilnehmer}${t.ort?' '+t.ort:''} am ${t.datum}.`}));
+    return contract.concat(hall,meets);
+  }
+  const threadForSender=(e,sender,halls)=>e.kind==='vertrag'?senderPersonMatches(e.person,sender):e.kind==='halle'?hallForSender(e,sender,halls):meetForSender(e,sender);
+  function drawRecord(pool,p,m,ctx,message){
+    const f=p.feld||'name',withField=pool.filter(x=>hasValue(x[f]));
+    if(!withField.length)return missing(ctx,message);
+    const record=rnd(withField);return {text:fmtValue(record[f]),obj:{idbRecord:record}};
+  }
+  const aliasParam=['als','Kürzel zum Wiederverwenden (optional, z. B. a)',null];
+  const hallParams=()=>[['status','Paketstatus',HALL_STATES],['feld','Ausgabe',HALL_FIELDS],aliasParam];
+  const meetParams=()=>[['status','Terminstatus',MEET_STATES],['wochen','Zeitraum in Spielwochen',WEEK_OPTIONS],['feld','Ausgabe',MEET_FIELDS],aliasParam];
+  const threadParams=()=>[['art','Anlass',THREAD_TYPES],['feld','Ausgabe',THREAD_FIELDS],aliasParam];
+  const eventParams=()=>[['art','Ereignis',EVENT_TYPES],['wochen','Zeitraum in Spielwochen',[['4','Letzte 4'],['1','Aktuelle Woche'],['2','Letzte 2'],['8','Letzte 8'],['12','Letzte 12']]],['feld','Ausgabe',EVENT_FIELDS],aliasParam];
+  const careerFieldLabel=f=>f==='status'?'Kaderstufe':f==='karrierestatus'?'Karriere Status':f;
+  const wFieldOptions=()=>Object.keys(W_FIELDS).map(f=>[f,careerFieldLabel(f)]);
+  const senderFields=['name','typ','mitglieder',...Object.keys(W_FIELDS).filter(f=>f!=='name')].map(f=>[f,careerFieldLabel(f)]);
+  function senderField(sender,f,m){
+    if(!sender)return null;
+    if(f==='name')return sender.name;
+    if(f==='typ')return sender.wrestler?'Wrestler':sender.team?'Team':sender.group?'Mehrere Gesprächspartner':'Sonstiger Absender';
+    if(f==='mitglieder')return sender.members?.length?sender.members.join(', '):null;
+    const fn=W_FIELDS[f];return sender.wrestler&&fn?fn(sender.wrestler,m):null;
+  }
+  function senderCondition(sender,p,m){
+    if(!sender)return false;
+    const type=sender.wrestler?'wrestler':sender.team?'team':sender.group?'gruppe':'sonstige';
+    if(p.typ&&p.typ!==type)return false;
+    if(p.name&&!sender.name.toLocaleLowerCase('de').includes(p.name.toLocaleLowerCase('de')))return false;
+    const w=sender.wrestler, keys=['karrierestatus','momentum','vertragsstatus','promotion','show','status','geschlecht','ausrichtung','champion','verletzt','altermin','altermax','heimatort','nichtverfuegbar','besonderheit'];
+    if(keys.some(k=>p[k])&&!w)return false;
+    return (!w||matchCareer(w,p)&&matchMomentum(w,p)&&matchContract(w,m,p.vertragsstatus)&&K.ageMatches(w,p.altermin,p.altermax)&&matchHome(w,p.heimatort)&&(!p.nichtverfuegbar||(p.nichtverfuegbar==='ja')===!!w.unavailable)&&(!p.besonderheit||String(w.notes||'').toLowerCase().includes(p.besonderheit.toLowerCase()))&&K.career.matchesPromotion(w,p.promotion)&&(!p.show||(p.show==='keine'?!w.show:eq(w.show,p.show)))&&(!p.status||eq(w.status,p.status))&&(!p.geschlecht||eq(w.gender,p.geschlecht))&&(!p.ausrichtung||eq(w.alignment,p.ausrichtung))&&(!p.champion||(p.champion==='ja')===!!w.titles?.length)&&(!p.verletzt||(p.verletzt==='ja')===!!w.injury));
+  }
   const FUNCS = {
     wrestler: {
       label: 'Wrestler', icon: 'person', hint: 'Zufälliger Wrestler aus der Datenbank. Restmonate zählen den laufenden Monat mit (letzter Vertragsmonat = 1). Innerhalb eines Eintrags wird niemand doppelt gezogen.',
       params: m => [
         ['show', 'Show', ['', ...K.khwShows(), 'keine', ['Vertrag', 'Show des Vertrags']]], ['geschlecht', 'Geschlecht', ['', 'm', 'w', 'wie Person']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']],
-        ['status', 'Status', ['', ...K.STATUS, 'wie Person']], ['promotion', 'Promotion', ['', ...new Set(m.roster.map(w => w.promotion).filter(Boolean))]],
+        ['status', 'Kaderstufe', ['', ...K.STATUS, 'wie Person']], ['promotion', 'Promotion', ['', ...new Set(m.roster.map(w => w.promotion).filter(Boolean))]],
         ['verletzt', 'Verletzungsstatus', ['', 'ja', 'nein']], ['champion', 'Hält einen Titel', ['', 'ja', 'nein']],
         ['besonderheit', 'Besonderheiten enthalten (optional, z. B. EX KHW)', null],
         ['vertragsstatus', 'Vertragsstatus', CONTRACT_FILTERS], ['nichtverfuegbar','Nicht verfügbar gesetzt',['','ja','nein']],
-        ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null],
-        ['feld', 'Ausgabe', Object.keys(W_FIELDS)], ['als', 'Kürzel zum Wiederverwenden (optional, z. B. a)', null],
+        ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null], ...momentumParams(), ...careerParams(),
+        ['feld', 'Ausgabe', wFieldOptions()], ['als', 'Kürzel zum Wiederverwenden (optional, z. B. a)', null],
       ],
       run(p, m, ctx) {
         // „Vertrag“ = Show des laufenden Vertrags, „wie Person“ = wie der Vertragspartner. Der Vertragspartner selbst wird nie gezogen.
         const show = ctxVal(p.show, ctx), g = ctxVal(p.geschlecht, ctx, 'gender'), status = ctxVal(p.status, ctx, 'status');
         const pool = m.roster.filter(w =>
           (!show || (show === 'keine' ? !w.show : eq(w.show, show))) && (!g || eq(w.gender, g)) &&
-          (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) && (!status || eq(w.status, status)) && (!p.promotion || eq(w.promotion, p.promotion)) &&
+          (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) && (!status || eq(w.status, status)) && K.career.matchesPromotion(w,p.promotion) &&
           (!p.besonderheit || String(w.notes || '').toLowerCase().includes(p.besonderheit.toLowerCase())) &&
           (!p.verletzt || (p.verletzt === 'ja') === !!w.injury) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) &&
-          matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && matchContract(w,m,p.vertragsstatus) && (!p.nichtverfuegbar || (p.nichtverfuegbar === 'ja') === !!w.unavailable) && !ctx.used.has(w.name));
-        if (!pool.length) return p.vertragsstatus || p.nichtverfuegbar || p.altermin || p.altermax || p.heimatort ? missing(ctx,'[kein passender Wrestler]') : { text: '[kein passender Wrestler]' };
+          matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && matchCareer(w,p) && matchMomentum(w,p) && matchContract(w,m,p.vertragsstatus) && (!p.nichtverfuegbar || (p.nichtverfuegbar === 'ja') === !!w.unavailable) && !ctx.used.has(w.name));
+        if (!pool.length) return p.karrierestatus || p.vertragsstatus || p.nichtverfuegbar || p.altermin || p.altermax || p.heimatort || p.momentum || p.momentummin || p.momentummax ? missing(ctx,'[kein passender Wrestler]') : { text: '[kein passender Wrestler]' };
         const w = rnd(pool); ctx.used.add(w.name);
         return { text: fieldOf(w, p.feld,m), obj: w };
       },
@@ -188,7 +381,7 @@ window.KHW = window.KHW || {};
     },
     person: {
       label: 'Vertragspartner', icon: 'badge', hint: 'Die Person, um die es gerade geht (z. B. im Vertrag). Mit „Wenn/Dann“ gibt es je nach Wert einen anderen Text, z. B. Ausrichtung: wenn Face → „einen Heel-Turn“, sonst „einen Face-Turn“.',
-      params: () => [['feld', 'Angabe', Object.keys(W_FIELDS)], ['wenn1', 'Wenn der Wert … ist (optional)', null], ['dann1', '… dann dieser Text', null],
+      params: () => [['feld', 'Angabe', wFieldOptions()], ['wenn1', 'Wenn der Wert … ist (optional)', null], ['dann1', '… dann dieser Text', null],
         ['wenn2', 'Wenn der Wert … ist (optional)', null], ['dann2', '… dann dieser Text', null], ['sonst', 'Sonst dieser Text (optional)', null]],
       run(p, m, ctx) {
         if (!ctx.person) return { text: '[kein Vertragspartner]' };
@@ -201,11 +394,11 @@ window.KHW = window.KHW || {};
     },
     nurwenn: {
       label: 'Nur wenn', icon: 'filter_alt', hint: 'Bedingung für den ganzen Eintrag: Passt der Vertragspartner nicht, wird der Eintrag beim Ziehen übersprungen. Gibt selbst keinen Text aus.',
-      params: () => [['geschlecht', 'Geschlecht', ['', 'm', 'w']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']], ['status', 'Status', ['', ...K.STATUS]],
-        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']], ['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS], ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null]],
+      params: () => [['geschlecht', 'Geschlecht', ['', 'm', 'w']], ['ausrichtung', 'Ausrichtung', ['', 'Face', 'Heel']], ['status', 'Kaderstufe', ['', ...K.STATUS]],
+        ['champion', 'Hält einen Titel', ['', 'ja', 'nein']], ['show', 'Show des Vertrags', ['', 'TryOut', 'Lucky7']], ['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS], ['altermin','Mindestalter (optional)',null], ['altermax','Höchstalter (optional)',null], ['heimatort','Heimatort enthält (optional)',null], ...momentumParams(),...careerParams()],
       run(p, m, ctx) {
         const w = ctx.person;
-        const ok = matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && (!w ? !p.vertragsstatus : matchContract(w,m,p.vertragsstatus) && (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
+        const ok = matchHome(w,p.heimatort) && K.ageMatches(w,p.altermin,p.altermax) && matchCareer(w,p) && matchMomentum(w,p) && (!w ? !p.vertragsstatus : matchContract(w,m,p.vertragsstatus) && (!p.geschlecht || eq(w.gender, p.geschlecht)) && (!p.ausrichtung || eq(w.alignment, p.ausrichtung)) &&
           (!p.status || eq(w.status, p.status)) && (!p.champion || (p.champion === 'ja') === (w.titles.length > 0)) && (!p.show || eq(ctx.show, p.show)));
         if (!ok) ctx.skip = true;
         return { text: '' };
@@ -223,6 +416,11 @@ window.KHW = window.KHW || {};
         const v = p.feld === 'alternative' ? c.altPrice : c.price;
         return { text: v === null || v === undefined ? '0' : num(v, p) };
       },
+    },
+    kaderEreignis: {
+      label:'Kaderereignis',icon:'history',hint:'Tatsächlich abgeschlossener Vertrag, Entlassung oder Promotionwechsel in den letzten Spielwochen. Mit Kürzel weitere Werte desselben Ereignisses nutzen. Kein passendes Ereignis = Eintrag überspringen.',
+      params:()=>[['art','Ereignis',EVENT_TYPES],['wochen','Zeitraum in Spielwochen',[['4','Letzte 4'],['1','Aktuelle Woche'],['2','Letzte 2'],['8','Letzte 8'],['12','Letzte 12']]],['feld','Ausgabe',EVENT_FIELDS],['als','Kürzel zum Wiederverwenden (optional, z. B. e)',null]],
+      run(p,m,ctx){const f=p.feld||'name';const pool=rosterEvents(m).filter(e=>eventMatches(e,p,m)&&e[f]!==null&&e[f]!==undefined&&e[f]!=='');if(!pool.length)return missing(ctx,'[kein passendes Kaderereignis]');const e=rnd(pool),obj={idbEvent:e};return{text:fieldOf(obj,f,m),obj};}
     },
     stable: {
       label: 'Stable', icon: 'diversity_3', hint: 'Zufälliges Stable aus der Datenbank. Das Stable des Vertragspartners wird ausgelassen.',
@@ -335,6 +533,25 @@ window.KHW = window.KHW || {};
         return {text:String(v)};
       },
     },
+    hallenbestand:{label:'Hallenbestand',icon:'stadium',hint:'Abgeschlossene Hallenpakete mit freien, reservierten oder verbrauchten Nutzungen. Keine Treffer = Eintrag überspringen.',params:hallParams,
+      run(p,m,ctx){return drawRecord(hallRecords(m).filter(h=>(p.status||'frei')==='alle'||h.state===(p.status||'frei')),p,m,ctx,'[kein passendes Hallenpaket]');}},
+    termin:{label:'Termin',icon:'event',hint:'Eure selbst angelegten geplanten oder abgeschlossenen Termine. Keine Treffer = Eintrag überspringen.',params:meetParams,
+      run(p,m,ctx){return drawRecord(ownMeetRecords(m).filter(e=>meetMatches(e,p,m)),p,m,ctx,'[kein passender Termin]');}},
+    offeneFaeden:{label:'Offene Fäden',icon:'forum',hint:'Tatsächliche offene Anlässe: auslaufender Vertrag, letzte Hallennutzung oder anstehender Termin. Kein Treffer = Eintrag überspringen.',params:threadParams,
+      run(p,m,ctx){return drawRecord(openThreads(m).filter(e=>!p.art||e.kind===p.art),p,m,ctx,'[keine passenden offenen Fäden]');}},
+    absender:{label:'Absender',icon:'badge',hint:'Angaben zum bereits gezogenen Absender. Wrestlerdaten nur bei eindeutigem Wrestler, Name und Typ auch bei anderen Absendern. Fehlende Angaben überspringen den Eintrag.',params:()=>[['feld','Angabe',senderFields]],
+      run(p,m,ctx){const v=senderField(ctx.sender,p.feld||'name',m);return hasValue(v)?{text:fmtValue(v)}:missing(ctx,'[keine passende Absenderangabe]');}},
+    nurwennAbsender:{label:'Nur wenn Absender',icon:'filter_alt',hint:'Prüft den tatsächlichen Absender. Führt bei fehlendem Kontext oder unpassenden Werten zum Überspringen.',
+      params:m=>[['typ','Art des Absenders',['',['wrestler','Wrestler'],['team','Team'],['gruppe','Mehrere Gesprächspartner'],['sonstige','Andere Person / Organisation']]],['name','Name enthält (optional)',null],['show','Show',['',...K.khwShows(),'keine']],['promotion','Promotion',['',...distinct(m.roster.map(w=>w.promotion))]],['status','Kaderstufe',['',...K.STATUS]],['geschlecht','Geschlecht',['','m','w']],['ausrichtung','Ausrichtung',['','Face','Heel']],['champion','Hält einen Titel',['','ja','nein']],['verletzt','Verletzt',['','ja','nein']],['vertragsstatus','Vertragsstatus',CONTRACT_FILTERS],['nichtverfuegbar','Nicht verfügbar gesetzt',['','ja','nein']],['altermin','Mindestalter (optional)',null],['altermax','Höchstalter (optional)',null],['heimatort','Heimatort enthält (optional)',null],['besonderheit','Besonderheiten enthalten (optional)',null],...momentumParams(),...careerParams()],
+      run(p,m,ctx){if(!senderCondition(ctx.sender,p,m))ctx.skip=true;return{text:''};}},
+    absenderKaderereignis:{label:'Kaderereignis des Absenders',icon:'history',hint:'Tatsächlich abgeschlossener Vertrag, Entlassung oder Promotionwechsel des Absenders (bzw. seiner Teammitglieder).',params:eventParams,
+      run(p,m,ctx){return drawRecord(rosterEvents(m).filter(e=>senderPersonMatches(e.name,ctx.sender)&&eventMatches(e,p,m)),p,m,ctx,'[kein Kaderereignis des Absenders]');}},
+    absenderTermin:{label:'Termin mit dem Absender',icon:'event',hint:'Ein eigener Termin mit genau diesem Absender oder einem Mitglied seines Teams.',params:meetParams,
+      run(p,m,ctx){return drawRecord(ownMeetRecords(m).filter(e=>meetForSender(e,ctx.sender)&&meetMatches(e,p,m)),p,m,ctx,'[kein Termin mit dem Absender]');}},
+    absenderHallenbestand:{label:'Hallenpaket des Absenders',icon:'stadium',hint:'Ein Paket der eindeutig benannten Halle als Absender. Keine Zuordnung anhand bloßer Textähnlichkeit.',params:hallParams,
+      run(p,m,ctx){const all=hallRecords(m);return drawRecord(all.filter(e=>hallForSender(e,ctx.sender,all)&&((p.status||'frei')==='alle'||e.state===(p.status||'frei'))),p,m,ctx,'[kein Hallenpaket des Absenders]');}},
+    absenderOffeneFaeden:{label:'Offener Faden des Absenders',icon:'forum',hint:'Nur offene Anlässe, die sich tatsächlich auf den Absender beziehen.',params:threadParams,
+      run(p,m,ctx){const halls=hallRecords(m);return drawRecord(openThreads(m).filter(e=>threadForSender(e,ctx.sender,halls)&&(!p.art||e.kind===p.art)),p,m,ctx,'[kein offener Faden des Absenders]');}},
     zahl: {
       label: 'Zufallszahl', icon: 'casino', hint: 'Ganze Zufallszahl zwischen zwei Grenzen. „mal“ multipliziert das Ergebnis (z. B. 250).',
       params: () => [['von', 'Von', null], ['bis', 'Bis', null], ['mal', 'Mal (optional)', null]],
@@ -354,14 +571,23 @@ window.KHW = window.KHW || {};
       params: () => [['name', 'Liste', load().lists.map(l => l.name)]],
       run(p, m, ctx, depth) {
         const l = load().lists.find(x => eq(x.name, p.name));
-        if (!l || !l.entries.length) return { text: '[Liste leer oder unbekannt]' };
-        return { text: depth > 3 ? '[zu tief verschachtelt]' : resolve(rnd(l.entries).text, m, ctx, depth + 1).replace(/[\u0001-\u0004]/g, '') };
+        if (!l || !l.entries.length) return missing(ctx,'[Liste leer oder unbekannt]');
+        if(depth>3)return missing(ctx,'[zu tief verschachtelt]');
+        const pool=l.entries.filter(e=>e.text.trim()&&available(l,e,[...ctx.hits,...ctx.omit]));
+        while(pool.length){
+          const e=pool.splice(K.rand(pool.length),1)[0],next={...ctx,alias:{...ctx.alias},used:new Set(ctx.used),hits:new Set(ctx.hits)};
+          const k=onceKey(l,e);if(k)next.hits.add(k);
+          const resolved=resolve(e.text,m,next,depth+1);
+          if(next.skip||next.hits.size&&invalid(resolved))continue;
+          Object.assign(ctx,next);return{text:resolved.replace(/[\u0001-\u0004]/g,'')};
+        }
+        return missing(ctx,'[kein passender Listeneintrag]');
       },
     },
   };
   const fieldOf = (w, feld,m) => {
     const key=String(feld||'name').toLowerCase(), f=W_FIELDS[key];
-    return fmtValue(w.idbPlace ? w.idbPlace[key] : f ? f(w,m) : null);
+    return fmtValue(w.idbPlace ? w.idbPlace[key] : w.idbEvent ? w.idbEvent[key] : w.idbRecord ? w.idbRecord[key] : f ? f(w,m) : null);
   };
 
   function token(body, m, ctx, depth) {
@@ -369,6 +595,8 @@ window.KHW = window.KHW || {};
     if (ref && ctx.alias[ref[1]]) {
       const obj=ctx.alias[ref[1]], f=ref[2].toLowerCase();
       if(obj.idbPlace && (obj.idbPlace[f]===null || obj.idbPlace[f]===undefined || obj.idbPlace[f]==='')) return missing(ctx,'[keine passende Ortsangabe]').text;
+      if(obj.idbEvent && (obj.idbEvent[f]===null || obj.idbEvent[f]===undefined || obj.idbEvent[f]==='')) return missing(ctx,'[keine passende Ereignisangabe]').text;
+      if(obj.idbRecord&&!hasValue(obj.idbRecord[f]))return missing(ctx,'[keine passende Datensatzangabe]').text;
       return fieldOf(obj,f,m);
     }
     let alias = null;
@@ -389,7 +617,7 @@ window.KHW = window.KHW || {};
    * person = Vertragspartner (Wrestler-Objekt), show = Show des Vertrags, contract = { price, altPrice, duration }.
    */
   const makeCtx = (o = {}) => {
-    const ctx = { alias: {}, used: new Set(), person: o.person || null, show: o.show || '', contract: o.contract || null, mapContact:o.mapContact||null, rental:o.rental||null, skip: false };
+    const ctx = { alias: {}, used: new Set(), person: o.person || null, show: o.show || '', contract: o.contract || null, mapContact:o.mapContact||null, rental:o.rental||null, sender:o.sender||null, hits:new Set(),omit:o.omitOnce||[],skip: false };
     if (ctx.person) ctx.used.add(ctx.person.name);   // niemand fordert ein Match gegen sich selbst
     return ctx;
   };
@@ -410,25 +638,26 @@ window.KHW = window.KHW || {};
    * werden übersprungen; exclude enthält Eintrags-IDs, die schon gezogen wurden.
    * Rückgabe: { id, text } oder null, wenn die Liste fehlt oder nichts passt.
    */
-  K.idbDraw = (listName, m, o = {}) => {
-    const l = load().lists.find(x => eq(x.name, listName));
-    if (!l) return null;
-    const pool = l.entries.filter(e => e.text.trim() && !(o.exclude || []).includes(e.id));
-    while (pool.length) {
-      const e = pool.splice(K.rand(pool.length), 1)[0];
-      const ctx = makeCtx(o), text = clean(resolve(e.text, m, ctx));
-      if (!ctx.skip) return { id: e.id, text };
+  const invalid = s => /[\u0001\u0002]|\[(?:kein(?:e|en)? |Liste leer|zu tief|Titel unbekannt)/i.test(s);
+  function drawFrom(lists,m,o={}){
+    const pool=lists.flatMap(l=>l.entries.filter(e=>e.text.trim()&&!(o.exclude||[]).includes(e.id)&&available(l,e,o.omitOnce||[])).map(e=>[l,e]));
+    while(pool.length){
+      const [l,e]=pool.splice(K.rand(pool.length),1)[0],ctx=makeCtx(o),k=onceKey(l,e);
+      if(k)ctx.hits.add(k);
+      const raw=resolve(e.text,m,ctx),text=clean(raw);
+      if(!ctx.skip&&(!ctx.hits.size||text&&!invalid(raw))){
+        const h={id:e.id,text,onceKeys:[...ctx.hits]};
+        return o.defer||o.preview?h:K.idbAccept(h);
+      }
     }
     return null;
-  };
+  }
+  K.idbDraw = (listName,m,o={})=>drawFrom(load().lists.filter(l=>eq(l.name,listName)).slice(0,1),m,o);
   K.idbHasList = name => load().lists.some(x => eq(x.name, name));
 
-  /** Beispiel-Kontext für die Vorschau im Editor: der Vertrag, der gerade auf der Vertragsseite steht. */
+  /** Real, read-only map/hall examples. Contract and sender contexts are chosen separately below. */
   const previewCtx = m => {
-    const st=K.store?.state||{}, f=st.drafts?.contractForm||m.contract, stored=st.offers?.[f?.person];
-    const d=stored?.week === K.rules.contract.week(m) ? stored : st.drafts?.contract||null;
-    const person=d && m.byName.get(d.person);
-    // A real selected pending offer supplies context; do not generate any new offer for preview.
+    const st=K.store?.state||{};
     const rf=K.state?.venueRentForm;
     const rentalOffer=rf && K.venueRental?.offerOf?.(st,rf.cityId,rf.hallId,m);
     let rental=rentalOffer && K.venueRental?.idbContext?.(st,rentalOffer);
@@ -450,32 +679,150 @@ window.KHW = window.KHW || {};
         rental=K.venueRental.idbContext(st,{venue:{countryId:c.id,cityId:city.id,halle:h.id},mode:date?'fixed':'bundle',count:date?1:3,date,requestedDate:date});
       }
     }
-    const ctx=makeCtx({person,show:d?.show,contract:person?{price:d.price||null,altPrice:d.alt?d.alt.price:null,duration:d.duration}:null,rental,mapContact});
-    return Object.assign(ctx,{exampleContact,exampleRental});
+    return {rental,mapContact,exampleContact,exampleRental};
   };
-  const previewHtml = (text, m) => {
-    const ctx = previewCtx(m);
-    const html = esc(resolve(text, m, ctx)).replace(/\u0001/g, '<span class="var-bad" title="Unbekannte Variable">').replace(/\u0003/g, '<span class="var-ok">').replace(/[\u0002\u0004]/g, '</span>').replace(/\n/g, '<br>');
-    return ctx.skip ? `<span class="muted">${html}</span><br><small>${icon('filter_alt')} Die Voraussetzungen passen nicht zum aktuellen Kontext oder es gibt keinen passenden Treffer. Dieser Eintrag würde beim Ziehen übersprungen.</small>` : html;
+  // Contexts are also needed for nested list references, not just directly written variables.
+  function previewText(text,seen=new Set(),depth=0){
+    if(depth>3)return text;
+    return text+' '+[...String(text).matchAll(/\{(?:[A-Za-z]\w*=)?liste:name=([^};]+)/g)].flatMap(match=>{
+      const l=load().lists.find(x=>eq(x.name,match[1]));
+      if(!l||seen.has(l.id))return [];
+      seen.add(l.id);return visible(l).map(e=>previewText(e.text,seen,depth+1));
+    }).join(' ');
+  }
+  const wantsContract=t=>/\{(?:[A-Za-z]\w*\s*=\s*)?(?:person|vertrag|nurwenn)(?:[:}])|=(?:wie Person|Vertrags-Show|Vertrag)(?:[;}]|$)/.test(t);
+  const wantsSender=t=>/\{(?:[A-Za-z]\w*\s*=\s*)?(?:absender|nurwennAbsender)\w*(?:[:}])/.test(t);
+  const shuffled=xs=>{
+    const pool=xs.slice(),out=[];
+    while(pool.length)out.push(pool.splice(K.rand(pool.length),1)[0]);
+    return out;
   };
-  const previewWho = (m,text='') => {
-    const c=previewCtx(m), contexts=[c.person?c.person.name+' · '+c.show:'',
-      /\{mietvertrag\b/.test(text)&&c.rental?(c.exampleRental?'Beispielhalle: ':'')+c.rental.halle+' · '+c.rental.stadt:'',
-      /\{mapKontakt\b|status=kontakt/.test(text)&&c.mapContact?(c.exampleContact?'Beispielkontakt: ':'')+c.mapContact.name:''].filter(Boolean);
-    return contexts.length?'Vorschau mit Kontext: '+contexts.join(' / '):'Vorschau mit den aktuellen Daten';
-  };
+  function contractExamples(m,st,ui,needed){
+    if(!needed)return [{}];
+    const rules=K.rules.contract,form=st.drafts?.contractForm||m.contract||{},week=rules.week(m);
+    const chosen=ui.idbPreviewPerson?.trim()||'',chosenShow=ui.idbPreviewShow||'',chosenDuration=ui.idbPreviewDuration||'';
+    const duration=chosenDuration==='Einmalig'?'Einmalig':Number(chosenDuration)||null;
+    const roster=chosen?[m.byName.get(chosen)].filter(Boolean):[m.byName.get(form.person),...shuffled(m.roster)].filter(Boolean);
+    const candidates=[],seen=new Set();
+    function add(person,show,term,real){
+      const key=JSON.stringify([person.name,show,term]);
+      if(seen.has(key)||!real&&!rules.durationsFor(person).includes(term))return;seen.add(key);
+      const contract=real?{price:real.price,altPrice:real.alt?.price??null,duration:term}:rules.previewTerms({show,duration:term},person);
+      candidates.push({person,show,contract,exampleContract:!real});
+    }
+    const names=new Set();
+    for(const person of roster){
+      if(names.has(person.name))continue;names.add(person.name);
+      const offer=st.offers?.[person.name];
+      if(offer?.week===week&&Number.isFinite(offer.price)&&(!chosenShow||offer.show===chosenShow)&&(!duration||offer.duration===duration))add(person,offer.show,offer.duration,offer);
+      const currentDuration=Number(form.duration)||Math.min(3,Number(K.conf.get('contract').maxMonths)||12);
+      const term=duration||(rules.durationsFor(person).includes(currentDuration)?currentDuration:rules.durationsFor(person)[0]),shows=chosenShow?[chosenShow]:distinct([form.show,person.show,...rules.SHOWS]).filter(x=>rules.SHOWS.includes(x));
+      for(const show of shows)add(person,show,term,null);
+    }
+    return candidates.length?candidates:[{}];
+  }
+  function senderExamples(m,ui,list,needed){
+    if(!needed)return [{}];
+    const picked=String(ui.idbPreviewSender||'').trim();
+    // Try actual sender/source list entries assigned to this topic before general examples.
+    const options=[],seen=new Set();
+    function add(text,kind,label){
+      const sender=senderContext(m,text,kind);
+      if(!sender)return;
+      const key=sender.kind+':'+sender.name;
+      if(seen.has(key))return;seen.add(key);
+      options.push({sender,senderLabel:label});
+    }
+    if(picked){add(picked,picked.includes(',')?'meet':'mail','Gewählter Beispielabsender');return options;}
+    const assigned=links();
+    const combos=(load().combos||[]).filter(c=>(assigned['inbox.combo.'+c.id+'.b']||[]).includes(list?.id));
+    for(const c of combos){
+      for(const e of shuffled(K.idbApi.slotEntries('inbox.combo.'+c.id+'.a'))){
+        const ctx=makeCtx(),raw=resolve(e.text,m,ctx);
+        if(!ctx.skip&&!invalid(raw))add(clean(raw),c.kind,'Absender aus zugeordneter Liste');
+      }
+    }
+    const defaultKind=combos[0]?.kind||'mail';
+    for(const h of hallRecords(m))add(h.stadt+' · '+h.halle,defaultKind,'Beispielabsender');
+    for(const t of ownMeetRecords(m))for(const name of t.names)add(name,defaultKind,'Beispielabsender');
+    for(const t of m.teams||[])add(t.name,defaultKind,'Beispielabsender');
+    for(const w of shuffled(m.roster))add(w.name,defaultKind,'Beispielabsender');
+    return options.length?options:[{}];
+  }
+  // The chosen context and displayed values originate from the exact same resolution, not two independent dice rolls.
+  function previewResult(text,m,ui=K.state||{},list=listOf(ui)){
+    const all=previewText(text),needContract=wantsContract(all),needSender=wantsSender(all),base=previewCtx(m);
+    const contracts=contractExamples(m,K.store?.state||{},ui,needContract),senders=senderExamples(m,ui,list,needSender);
+    let fallback=null,chosen=null,attempts=0;
+    // Usually one context is enough. A mixed template can specify either context explicitly to test rare combinations.
+    outer:for(const a of contracts)for(const b of senders){
+      const full={...base,...a,...b},ctx=makeCtx(full),raw=resolve(text,m,ctx);
+      const missingContext=needContract&&!ctx.person||needSender&&!ctx.sender;
+      const missingAlternative=/\{(?:[A-Za-z]\w*=)?vertrag:[^}]*feld=alternative(?:[;}]|$)/.test(all)&&ctx.contract?.altPrice==null;
+      const result={...full,raw,skip:ctx.skip||missingContext||missingAlternative||invalid(raw)};
+      if(!fallback)fallback=result;
+      if(!result.skip){chosen=result;break outer;}
+      if(++attempts>=2000)break outer;
+    }
+    const c=chosen||fallback||{raw:text,skip:true};
+    const html=esc(c.raw).replace(/\u0001/g,'<span class="var-bad" title="Unbekannte Variable">').replace(/\u0003/g,'<span class="var-ok">').replace(/[\u0002\u0004]/g,'</span>').replace(/\n/g,'<br>');
+    const contexts=[
+      needContract?(c.person?(c.exampleContract?'Beispielvertrag: ':'Aktuelles Angebot: ')+c.person.name+' · '+c.show+' · '+(c.contract.duration==='Einmalig'?'Einmalig':c.contract.duration+' Monate'):'Kein Vertragspartner'):'',
+      needSender?(c.sender?(c.senderLabel||'Beispielabsender')+': '+c.sender.name:'Kein Absender'):'',
+      /\{mietvertrag\b/.test(all)&&c.rental?(c.exampleRental?'Beispielhalle: ':'')+c.rental.halle+' · '+c.rental.stadt:'',
+      /\{mapKontakt\b|status=kontakt/.test(all)&&c.mapContact?(c.exampleContact?'Beispielkontakt: ':'')+c.mapContact.name:''
+    ].filter(Boolean);
+    return {...c,html:c.skip?`<span class="muted">${html}</span><br><small>${icon('filter_alt')} Die Voraussetzungen passen nicht zum gewählten Kontext oder es gibt keinen passenden Treffer. Dieser Eintrag wäre hier nicht verwendbar.</small>`:html,
+      who:contexts.length?'Vorschau mit Kontext: '+contexts.join(' / '):'Vorschau mit den aktuellen Daten'};
+  }
+  K.idbPreview=previewResult;
+  function previewControls(m,st){
+    const showOptions=K.rules.contract.SHOWS.map(v=>`<option value="${esc(v)}" ${st.idbPreviewShow===v?'selected':''}>${esc(v)}</option>`).join('');
+    const durations=K.rules.contract.DURATIONS.map(v=>`<option value="${esc(v)}" ${String(st.idbPreviewDuration||'')===String(v)?'selected':''}>${esc(v==='Einmalig'?v:v+' Monate')}</option>`).join('');
+    return `<details class="idb-preview-controls" ${st.idbPreviewOpen?'open':''}><summary>Beispielkontext wählen</summary><small>Leer = automatisch versuchen, einen passenden Kontext zu finden. Nur Vorschau, nichts wird gespeichert oder verbraucht.</small>
+      <div class="idb-fields"><label>Vertragspartner<input class="field" id="idb-preview-person" data-suggest="fighters" value="${esc(st.idbPreviewPerson||'')}" placeholder="Automatisch"></label>
+      <label>Vertrags-Show<select class="field" id="idb-preview-show"><option value="">Automatisch</option>${showOptions}</select></label>
+      <label>Vertragsdauer<select class="field" id="idb-preview-duration"><option value="">Automatisch</option>${durations}</select></label>
+      <label>Absender<input class="field" id="idb-preview-sender" data-suggest="fighters" value="${esc(st.idbPreviewSender||'')}" placeholder="Automatisch oder freier Name"></label></div></details>`;
+  }
   const varCount = t => (String(t).match(/\{[^{}]+\}/g) || []).length;
 
   /* ───────────── Ansicht ───────────── */
   let model = null;
 
   /** Formular „Gleicher Wrestler“: setzt eine weitere Angabe zu einem Wrestler ein, der im Eintrag schon mit Kürzel gezogen wird. */
+  const VAR_GROUPS={allgemein:['wrestler','team','titel','stable','letzteShow','liga','storyline','naechsteShow','mapOrt','mapKontakt','kaderEreignis','hallenbestand','termin','offeneFaeden','zahl','wahl','liste','ref','refOrt','refEvent','refRecord'],vertrag:['person','nurwenn','vertrag','mietvertrag','wrestler','titel','stable','ref'],absender:['absender','nurwennAbsender','absenderKaderereignis','absenderTermin','absenderHallenbestand','absenderOffeneFaeden','refRecord']};
+  const VAR_TABS=[['allgemein','Allgemein'],['vertrag','Vertrag'],['absender','Bezug auf Absender']];
+  const groupOf=st=>Object.hasOwn(VAR_GROUPS,st.idbVarTab)?st.idbVarTab:'allgemein';
+  const REF_LABELS={ref:['Gleicher Wrestler','Weitere Angabe zum selben Wrestler'],refOrt:['Gleicher Ort','Weitere Angabe zum selben Ort'],refEvent:['Gleiches Kaderereignis','Weitere Angabe zum selben Ereignis'],refRecord:['Gleicher Datensatz','Weitere Angabe aus einem bereits gezogenen Datensatz']};
+  const VAR_RECORD_FIELDS={hallenbestand:HALL_FIELDS,termin:MEET_FIELDS,offeneFaeden:THREAD_FIELDS,absenderKaderereignis:EVENT_FIELDS,absenderTermin:MEET_FIELDS,absenderHallenbestand:HALL_FIELDS,absenderOffeneFaeden:THREAD_FIELDS};
+  function refRecordParams(entry){
+    const seen=new Set(),opts=[];
+    for(const x of String(entry.text).matchAll(/\{\s*([A-Za-z]\w*)\s*=\s*([A-Za-z]\w*)\b/g)){
+      if(!VAR_RECORD_FIELDS[x[2]]||seen.has(x[1]))continue;seen.add(x[1]);
+      for(const field of VAR_RECORD_FIELDS[x[2]])opts.push([`${x[1]}.${field}`,`${x[1]} · ${field}`]);
+    }
+    return `<div class="idb-params"><b>${icon('link')}Gleicher Datensatz</b><small>Weitere Angaben zum selben Paket, Termin oder offenen Faden.</small>${opts.length?`<div class="idb-fields"><label>Datensatz und Angabe<select class="field" data-p="ref">${opts.map(([v,l])=>`<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label></div><div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button></div>`:'<p class="hint">Füge zuerst eine dieser Variablen mit einem Kürzel ein.</p>'}<button class="btn text" data-idb="func" data-id="">Abbrechen</button></div>`;
+  }
+  function variableParams(fn,key,m,group){
+    const params=fn.params(m);
+    // The general tab deliberately hides contract-only choices; old tokens still parse as before.
+    return group==='allgemein'?params.map(([k,label,opts])=>[k,label,opts?opts.filter(o=>!['Vertrag','wie Person','Vertrags-Show'].includes(Array.isArray(o)?o[0]:o)):opts]):params;
+  }
+  function variableButtons(st){
+    const group=groupOf(st);
+    return `<div class="seg rw-tabs idb-var-tabs" aria-label="Variablenbereiche">${VAR_TABS.map(([k,l])=>`<button class="${group===k?'on':''}" data-idb="varTab" data-id="${k}" aria-pressed="${group===k}">${l}</button>`).join('')}</div><div class="idb-funcs"><small>Variable einfügen:</small>${VAR_GROUPS[group].map(k=>{const fn=FUNCS[k],ref=REF_LABELS[k];return `<button class="chip ${st.idbFunc===k?'accent':'outline'}" data-idb="func" data-id="${k}" title="${esc(fn?.hint||ref?.[1]||'')}">${icon(fn?.icon||'link')}${esc(fn?.label||ref?.[0]||k)}${group==='vertrag'&&['wrestler','titel','stable'].includes(k)?' (Vertragsbezug)':''}</button>`;}).join('')}</div>`;
+  }
+  function refEventParams(entry){
+    const aliases=[...new Set([...String(entry.text).matchAll(/\{\s*([A-Za-z]\w*)\s*=\s*kaderEreignis\b/g)].map(x=>x[1]))];
+    return `<div class="idb-params"><b>${icon('link')}Gleiches Kaderereignis</b><small>Weitere Angaben zum bereits gezogenen Ereignis.</small>${aliases.length?`<div class="idb-fields"><label>Ereignis (Kürzel)<select class="field" data-p="alias">${aliases.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label><label>Angabe<select class="field" data-p="feld">${EVENT_FIELDS.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join('')}</select></label></div><div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button></div>`:'<p class="hint">Füge zuerst ein Kaderereignis mit Kürzel ein, z. B. e.</p><button class="btn tonal" data-idb="func" data-id="kaderEreignis">Kaderereignis einfügen</button>'}<button class="btn text" data-idb="func" data-id="">Abbrechen</button></div>`;
+  }
   function refParams(entry, place=false) {
     const pattern=place?/\{\s*([A-Za-z]\w*)\s*=\s*mapOrt\b/g:/\{\s*([A-Za-z]\w*)\s*=\s*wrestler\b/g;
     const aliases = [...new Set([...String(entry.text).matchAll(pattern)].map(x => x[1]))];
     if(place) return `<div class="idb-params"><b>${icon('link')}Gleicher Ort</b><small>Weitere Angaben zum bereits gezogenen Map-Ort (mit Kürzel).</small>
       ${aliases.length?`<div class="idb-fields"><label>Ort (Kürzel)<select class="field" data-p="alias">${aliases.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label>
-      <label>Angabe<select class="field" data-p="feld">${placeFields.map(f=>`<option value="${f}">${f}</option>`).join('')}</select></label></div>
+      <label>Angabe<select class="field" data-p="feld">${placeFields.map(f=>`<option value="${f}">${careerFieldLabel(f)}</option>`).join('')}</select></label></div>
       <div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button></div>`:'<p class="hint">Füge zuerst einen Map-Ort mit Kürzel ein, z. B. o.</p><button class="btn tonal" data-idb="func" data-id="mapOrt">Map-Ort einfügen</button>'}
       <button class="btn text" data-idb="func" data-id="">Abbrechen</button></div>`;
     const intro = `<b>${icon('link')}Gleicher Wrestler</b><small>Setzt eine weitere Angabe zu einem Wrestler ein, der in diesem Eintrag schon gezogen wird.
@@ -484,7 +831,7 @@ window.KHW = window.KHW || {};
       <div class="toolbar"><button class="btn tonal" data-idb="func" data-id="wrestler">${icon('person')}Wrestler einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>`;
     return `<div class="idb-params">${intro}<div class="idb-fields">
         <label>Wrestler (Kürzel)<select class="field" data-p="alias">${aliases.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></label>
-        <label>Angabe<select class="field" data-p="feld">${Object.keys(W_FIELDS).map(f => `<option value="${f}">${f}</option>`).join('')}</select></label></div>
+        <label>Angabe<select class="field" data-p="feld">${Object.keys(W_FIELDS).map(f => `<option value="${f}">${careerFieldLabel(f)}</option>`).join('')}</select></label></div>
       <div class="toolbar"><button class="btn tonal" data-idb="insertRef">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>`;
   }
   const listNeedle = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('de');
@@ -500,7 +847,7 @@ window.KHW = window.KHW || {};
         const active = selected === l.id, use = cats.join(' · ');
         return `<li class="${active ? 'active' : ''}"><button type="button" class="idb-list-row" ${active ? 'aria-current="true"' : ''} data-idb="openList" data-id="${l.id}">
           <b title="${esc(l.name || 'Ohne Namen')}">${esc(l.name || 'Ohne Namen')}</b>
-          <small title="${esc(use)}">${esc(use)} · ${l.entries.length} Einträge</small></button></li>`;
+          <small title="${esc(use)}">${esc(use)} · ${visible(l).length} Einträge</small></button></li>`;
       }).join('') || `<li class="none"><small>${lists.length ? 'Keine passenden Listen.' : 'Noch keine Listen.'}</small></li>`,
     };
   }
@@ -540,20 +887,20 @@ window.KHW = window.KHW || {};
       if (!list) return `<div class="notes-layout">${side}<section class="card"><div class="card-b"><p class="empty">Lege eine Liste an (z. B. „Tonalität“ oder „Themen Lucky7“).</p></div></section></div>`;
 
       const q = (st.idbQuery || '').toLowerCase();
-      const rows = list.entries.filter(e => !q || e.text.toLowerCase().includes(q));
+      const entries=visible(list), rows = entries.filter(e => !q || e.text.toLowerCase().includes(q));
 
-      const params = fn ? `<div class="idb-params"><b>${icon(fn.icon)}${esc(fn.label)}</b><small>${esc(fn.hint)}</small><div class="idb-fields">${fn.params(m).map(([k, label, opts]) =>
-          `<label>${esc(label)}${opts ? `<select class="field" data-p="${k}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o || 'egal']; return `<option value="${esc(v)}">${esc(l)}</option>`; }).join('')}</select>` : `<input class="field" data-p="${k}" ${['altermin','altermax'].includes(k)?'type="number" min="1" max="120" step="1"':''}>`}</label>`).join('')}</div>
-          <div class="toolbar"><button class="btn tonal" data-idb="insert">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>` : st.idbFunc === 'ref' ? refParams(entry) : st.idbFunc === 'refOrt' ? refParams(entry,true) : '';
+      const params = fn ? `<div class="idb-params"><b>${icon(fn.icon)}${esc(fn.label)}</b><small>${esc(fn.hint)}</small><div class="idb-fields">${variableParams(fn,st.idbFunc,m,groupOf(st)).map(([k, label, opts]) =>
+          `<label>${esc(label)}${opts ? `<select class="field" data-p="${k}">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o || 'egal']; return `<option value="${esc(v)}">${esc(l)}</option>`; }).join('')}</select>` : `<input class="field" data-p="${k}" ${['altermin','altermax'].includes(k)?'type="number" min="1" max="120" step="1"':['momentummin','momentummax'].includes(k)?'type="number" min="-100" max="100" step="1"':''}>`}</label>`).join('')}</div>
+          <div class="toolbar"><button class="btn tonal" data-idb="insert">${icon('add')}Einfügen</button><button class="btn text" data-idb="func" data-id="">Abbrechen</button></div></div>` : st.idbFunc === 'ref' ? refParams(entry) : st.idbFunc === 'refOrt' ? refParams(entry,true) : st.idbFunc==='refEvent'?refEventParams(entry):st.idbFunc==='refRecord'?refRecordParams(entry):'';
 
+      const preview=entry?previewResult(entry.text,m,st,list):null;
       const editor = entry ? `<section class="card idb-editor"><header class="card-h"><h3>${icon('edit')}Eintrag bearbeiten</h3>
-            <div><button class="btn icon" data-idb="delEntry" title="Eintrag löschen">${icon('delete')}</button></div></header>
+            <div><label class="idb-once"><input type="checkbox" id="idb-once" ${entry.once?'checked':''} title="Nach erfolgreichem Einsatz im verbundenen Spielstand löschen; im Test und in der Vorschau bleibt der Eintrag erhalten.">Einmalig</label><button class="btn icon" data-idb="delEntry" title="Eintrag löschen">${icon('delete')}</button></div></header>
           <div class="card-b">
-            <div class="idb-funcs"><small>Variable einfügen:</small>${Object.entries(FUNCS).map(([k, f]) => `<button class="chip ${st.idbFunc === k ? 'accent' : 'outline'}" data-idb="func" data-id="${k}" title="${esc(f.hint)}">${icon(f.icon)}${esc(f.label)}</button>`).join('')}
-              <button class="chip ${st.idbFunc === 'ref' ? 'accent' : 'outline'}" data-idb="func" data-id="ref" title="Weitere Angabe zu einem Wrestler, der in diesem Eintrag schon gezogen wurde">${icon('link')}Gleicher Wrestler</button><button class="chip ${st.idbFunc === 'refOrt' ? 'accent' : 'outline'}" data-idb="func" data-id="refOrt">${icon('link')}Gleicher Ort</button></div>
+            ${variableButtons(st)}
             ${params}
             <textarea id="idb-text" class="idb-text" spellcheck="true" placeholder="Text des Eintrags. Variablen stehen in geschweiften Klammern.">${esc(entry.text)}</textarea>
-            <div class="idb-preview"><div><small id="idb-preview-who">${esc(previewWho(m,entry.text))}</small><button class="btn text" data-idb="reroll">${icon('casino')}Neu würfeln</button></div><p id="idb-preview">${previewHtml(entry.text, m)}</p></div>
+            <div class="idb-preview"><div><small id="idb-preview-who">${esc(preview.who)}</small><button class="btn text" data-idb="reroll">${icon('casino')}Neu würfeln</button></div><p id="idb-preview">${preview.html}</p>${previewControls(m,st)}</div>
           </div></section>` : '';
 
       return `<div class="notes-layout">${side}<div>
@@ -562,8 +909,9 @@ window.KHW = window.KHW || {};
           ${editor}
           <section class="card"><div class="card-b">
             <div class="toolbar wrap"><input id="idb-query" class="field grow" type="search" placeholder="In dieser Liste suchen …" value="${esc(st.idbQuery || '')}">
-              <span class="count">${rows.length} von ${list.entries.length}</span></div>
+              <span class="count">${rows.length} von ${entries.length}</span></div>
             <ul class="idb-entries">${rows.map(e => `<li class="${entry && e.id === entry.id ? 'active' : ''}" data-idb="openEntry" data-id="${e.id}"><span>${esc(e.text) || '<i>Leer</i>'}</span>
+              ${e.once?'<span class="chip outline">Einmalig</span>':''}
               ${varCount(e.text) ? `<span class="chip accent">${varCount(e.text)} Var.</span>` : ''}
               <button class="btn icon idb-quick-del" data-idb="quickDel" data-id="${e.id}" title="Eintrag löschen">${icon('delete')}</button></li>`).join('') || '<li class="none">Keine Einträge.</li>'}</ul>
           </div></section></div></div>`;
@@ -581,7 +929,7 @@ window.KHW = window.KHW || {};
     { id: 'venueRental.positive', area: 'Hallenmiete', label: 'Positive Mietbedingungen', active: true, guess: /^hallenmiete:\s*positiv/i },
     { id: 'venueRental.negative', area: 'Hallenmiete', label: 'Negative Mietbedingungen', hint: 'Die Gegenleistung zum Mietnachlass (Höhe im Regelwerk).', active: true, guess: /^hallenmiete:\s*negativ/i },
     { id: 'venueRental.delay', area: 'Hallenmiete', label: 'Begründungen bei Ersatzterminen', active: true, guess: /^hallenmiete:\s*ersatztermin/i },
-    { id: 'contract.demands', area: 'Vertrag', label: 'Forderungen', hint: 'Angebot 1 · je nach Einstufung 0–2 Einträge', active: true, guess: /^vertrag:\s*forderung/i },
+    { id: 'contract.demands', area: 'Vertrag', label: 'Forderungen', hint: 'Angebot 1 · je nach Kaderstufe 0–2 Einträge', active: true, guess: /^vertrag:\s*forderung/i },
     { id: 'contract.concessions', area: 'Vertrag', label: 'Zugeständnisse', hint: 'Angebot 2 · ein Eintrag', active: true, guess: /^vertrag:\s*zugest/i },
     { id: 'staff.advantage', area: 'Mitarbeiter', label: 'Vorteile', hint: 'Was ein normaler Mitarbeiter produziert (bisher FS!F)', active: true, guess: /^mitarbeiter:\s*vorteile$/i },
     { id: 'staff.advantageRare', area: 'Mitarbeiter', label: 'Vorteile (selten)', hint: 'Was ein seltener Mitarbeiter produziert (bisher FS!G)', active: true, guess: /^mitarbeiter:\s*vorteile\s*\(selten\)/i },
@@ -698,8 +1046,8 @@ window.KHW = window.KHW || {};
   K.idbApi = {
     slotCategories, listCategoryIndex, sortLists,
     reload() { db = null; },
-    lists: () => load().lists,
-    slotEntries(slot) { const ids = links()[slot] || []; return load().lists.filter(l => ids.includes(l.id)).flatMap(l => l.entries); },
+    lists: () => load().lists.map(l=>({...l,entries:visible(l)})),
+    slotEntries(slot) { const ids = links()[slot] || []; return load().lists.filter(l => ids.includes(l.id)).flatMap(visible); },
     combos: () => { ensureCombos(); return load().combos; },
     addCombo(kind) { ensureCombos(); const d = load(), n = d.combos.filter(c => c.kind === kind).length + 1; const c = { id: 'c' + (d.nextId++), kind, name: `${K.COMBO[kind][0]} ${n}`, weight: 10 }; d.combos.push(c); save(); return c; },
     updateCombo(id, patch) { const c = (load().combos || []).find(x => x.id === id); if (c) { Object.assign(c, patch); save(); } },
@@ -726,20 +1074,14 @@ window.KHW = window.KHW || {};
   /** Zieht einen Eintrag aus allen Listen, die einer Verwendung zugeordnet sind (wie K.idbDraw). */
   K.idbDrawSlot = (slot, m, o = {}) => {
     const ids = links()[slot] || [];
-    const pool = load().lists.filter(l => ids.includes(l.id)).flatMap(l => l.entries).filter(e => e.text.trim() && !(o.exclude || []).includes(e.id));
-    while (pool.length) {
-      const e = pool.splice(K.rand(pool.length), 1)[0];
-      const ctx = makeCtx(o), text = clean(resolve(e.text, m, ctx));
-      if (!ctx.skip) return { id: e.id, text };
-    }
-    return null;
+    return drawFrom(load().lists.filter(l=>ids.includes(l.id)),m,o);
   };
 
   /* ───────────── Bedienung ───────────── */
   const $ = s => document.querySelector(s);
   let caret = null;   // Schreibmarke im Textfeld, damit Variablen an der richtigen Stelle landen
   const rememberCaret = () => { const t = $('#idb-text'); if (t) caret = [t.selectionStart, t.selectionEnd]; };
-  const refreshPreview = () => { const st = K.state, e = entryOf(st, listOf(st)), p = $('#idb-preview'); if (e && p && model) { p.innerHTML = previewHtml(e.text, model); const who=$('#idb-preview-who'); if(who) who.textContent=previewWho(model,e.text); } };
+  const refreshPreview = () => { const st=K.state,l=listOf(st),e=entryOf(st,l),p=$('#idb-preview');if(e&&p&&model){const r=previewResult(e.text,model,st,l);p.innerHTML=r.html;const who=$('#idb-preview-who');if(who)who.textContent=r.who;} };
 
   function insert(text) {
     const st = K.state, e = entryOf(st, listOf(st)); if (!e) return;
@@ -751,6 +1093,11 @@ window.KHW = window.KHW || {};
   }
 
 
+  document.addEventListener('change',e=>{
+    const keys={'idb-preview-sender':'idbPreviewSender','idb-preview-person':'idbPreviewPerson','idb-preview-show':'idbPreviewShow','idb-preview-duration':'idbPreviewDuration'},key=keys[e.target.id];
+    if(key){K.state[key]=e.target.value;refreshPreview();}
+  });
+  document.addEventListener('toggle',e=>{if(e.target.classList?.contains('idb-preview-controls')&&K.state)K.state.idbPreviewOpen=e.target.open;},true);
   document.addEventListener('click', e => {
     const act = e.target.closest('[data-idb]');
     if (!act) return;
@@ -782,11 +1129,13 @@ window.KHW = window.KHW || {};
         .then(yes => { if (!yes) return; list.entries.splice(list.entries.indexOf(entry), 1); st.idbEntry = null; save(); K.render(); });
       return;
     }
+    else if (what === 'varTab') { st.idbVarTab=act.dataset.id;st.idbFunc='';K.render();return; }
     else if (what === 'func') { st.idbFunc = act.dataset.id; }
     else if (what === 'reroll') { refreshPreview(); return; }
     else if (what === 'insertRef') {
-      const a = $('.idb-params [data-p="alias"]'), f = $('.idb-params [data-p="feld"]');
-      if (a && f) insert(`{${a.value}.${f.value}}`);
+      const a = $('.idb-params [data-p="alias"]'), f = $('.idb-params [data-p="feld"]'),r=$('.idb-params [data-p="ref"]');
+      if(r)insert(`{${r.value}}`);
+      else if (a && f) insert(`{${a.value}.${f.value}}`);
       return;
     }
     else if (what === 'insert') {
@@ -831,6 +1180,13 @@ window.KHW = window.KHW || {};
 
   document.addEventListener('change', e => {
     const st = K.state;
+    if(e.target.id==='idb-once'&&st){
+      const entry=entryOf(st,listOf(st));
+      if(!entry)return;
+      if(e.target.checked){entry.once=true;entry.onceId=crypto.randomUUID();}
+      else{delete entry.once;delete entry.onceId;}
+      save();K.render();return;
+    }
     if (e.target.id === 'idb-list-category' && st) {
       st.idbListCategory = e.target.value; refreshListIndex(st); return;
     }
@@ -843,7 +1199,7 @@ window.KHW = window.KHW || {};
           if (!Array.isArray(data.lists)) throw new Error('Die Datei enthält keine IDB-Listen.');
         } catch (err) { K.dialog.alert({ title: 'Datei konnte nicht gelesen werden', icon: 'error', text: err.message }); return; }
         // Zuordnung und Kombinationen mitnehmen, wenn die Datei sie enthält; die einmalige Bereinigung nicht erneut laufen lassen
-        const apply = () => { db = Object.assign({ links: data.links || {}, guessed: data.guessed || [] }, data.combos ? { combos: data.combos } : {}, { nextId: data.nextId || 1e6, lists: data.lists, seeded: data.seeded || [], removed: data.removed || [], cleanup1: true }); save(); st.idbList = null; st.idbEntry = null; K.render(); };
+        const apply = () => { db = Object.assign({ links: data.links || {}, guessed: data.guessed || [] }, data.combos ? { combos: data.combos } : {}, { nextId: data.nextId || 1e6, lists: data.lists.map(l=>({...l,entries:l.entries.map(e=>e.once?{...e,onceId:crypto.randomUUID()}:e)})), seeded: data.seeded || [], removed: data.removed || [], cleanup1: true }); save(); st.idbList = null; st.idbEntry = null; K.render(); };
         if (!load().lists.length) { apply(); return; }
         K.dialog.confirm({ title: 'Listen ersetzen?', text: 'Die geladene Datei ersetzt alle vorhandenen Listen.', icon: 'upload', danger: true, ok: 'Ersetzen' })
           .then(yes => { if (yes) apply(); });

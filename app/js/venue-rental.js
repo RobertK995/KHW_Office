@@ -204,7 +204,7 @@
         title:'Mietvertrag abschließen?',ok:'Abschließen',icon:'contract',
         text:`${d.hallName} · ${context(d)}\n${eur(d.price)} pro Show\n\n${d.mode==='fixed'?'Der Veranstaltungsort wird direkt in die Card dieses Termins übernommen und ersetzt die bisherige Auswahl. Du kannst ihn dort weiterhin ändern.\n\n':''}Bezahlt wird erst beim Showabrechnen.`
       })) return;
-      aiSnap=await K.store.venueTransaction(st=>{
+      aiSnap=await (act==='quote'?K.idbCommit:K.store.venueTransaction)(st=>{
         R().assertWeek(st,m);
         if (!sameForm(fields(st,m),f)) throw new Error('Die Auswahl wurde inzwischen geändert.');
         if (act==='negotiate' && d && !sameEdit(edit(d,st),edits)) throw new Error('Die Verhandlung wurde inzwischen geändert.');

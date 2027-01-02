@@ -80,9 +80,11 @@ window.KHW = window.KHW || {};
     },
     /** Verwirft alle Änderungen des Klickdummys; danach gilt wieder nur die Tabelle. Notizen bleiben. */
     reset() {
-      const notes = state.notes;
+      const notes = state.notes, idbConsumed=state.idbConsumed;
       state = blank();
       if (notes) state.notes = notes;
+      // IDB survives game reset; keep confirmed one-time consumptions until physical cleanup finishes.
+      if(idbConsumed)state.idbConsumed=idbConsumed;
       save();
     },
     get dirty() {

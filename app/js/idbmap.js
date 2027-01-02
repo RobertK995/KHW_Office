@@ -22,23 +22,24 @@ window.KHW = window.KHW || {};
       const q = st.idbMapQuery || '';
       const linked = s => api().sortLists((links[s.id] || []).map(id => names.get(id)).filter(Boolean));
       const slotSearch = s => [s.label, s.hint, ...categoryOf(s), ...linked(s).map(label)];
-      const slotRow = s => {
+      const slotRow = (s, nested = false) => {
         const picked = linked(s);
-        const chips = picked.map(l => '<span class="chip map-chip">' + esc(label(l)) +
+        const chips = picked.map(l => '<span class="chip map-chip"><span class="idm-list-name">' + esc(label(l)) + '</span>' +
           '<button type="button" data-map-unlink="' + esc(s.id) + '" data-list="' + l.id + '" aria-label="' + esc('Verbindung zu ' + label(l) + ' lösen') + '" title="Verbindung lösen">' + icon('close') + '</button></span>').join('');
-        return '<article class="idm-slot"><div><b>' + esc(s.label) + '</b>' +
-          (!s.active ? ' <small>· Inaktiv</small>' : '') + (s.hint ? '<small class="idm-hint">' + esc(s.hint) + '</small>' : '') +
+        const tag = nested ? 'h6' : 'h4';
+        return '<article class="idm-slot"><div><' + tag + ' class="idm-slot-name">' + esc(s.label) +
+          (!s.active ? ' <small>· Inaktiv</small>' : '') + '</' + tag + '>' + (s.hint ? '<small class="idm-hint">' + esc(s.hint) + '</small>' : '') +
           '<div class="map-chips">' + (chips || '<small class="muted">Keine Liste zugeordnet</small>') + '</div></div>' +
           '<button type="button" class="btn tonal sm" data-idm-link="' + esc(s.id) + '"' +
           (lists.length > picked.length ? '' : ' disabled') + '>' + icon('add') + 'Liste zuordnen</button></article>';
       };
       const comboRow = (c, allowed, sum) => {
         const pct = Math.round((Number(c.weight) || 0) / sum * 100);
-        return '<article class="idm-combo"><div class="combo-h"><b>' + esc(c.name) + '</b>' +
+        return '<article class="idm-combo"><header class="combo-h"><h5 class="idm-combo-name">' + esc(c.name) + '</h5>' +
           '<label>Gewicht <input class="field combo-w" type="number" min="0" step="1" value="' + (Number(c.weight) || 0) + '" data-combo-w="' + esc(c.id) + '"></label>' +
           '<small class="muted">' + pct + ' %</small><button type="button" class="btn icon" data-combo-rename="' + esc(c.id) + '" aria-label="Kombination umbenennen">' + icon('edit') + '</button>' +
-          '<button type="button" class="btn icon" data-combo-del="' + esc(c.id) + '" aria-label="Kombination löschen">' + icon('delete') + '</button></div>' +
-          allowed.map(slotRow).join('') + '</article>';
+          '<button type="button" class="btn icon" data-combo-del="' + esc(c.id) + '" aria-label="Kombination löschen">' + icon('delete') + '</button></header>' +
+          '<div class="idm-combo-body">' + allowed.map(s => slotRow(s, true)).join('') + '</div></article>';
       };
       function renderArea(a) {
         const kind = Object.keys(types).find(k => types[k] === a);
@@ -51,7 +52,7 @@ window.KHW = window.KHW || {};
         if (!direct.length && !kind) return '';
         const config = kind ? K.COMBO[kind] : null;
         return '<section class="card idm-area"><header class="card-h"><h3>' + esc(a) + '</h3></header>' +
-          '<div class="card-b">' + direct.map(slotRow).join('') + (kind ?
+          '<div class="card-b">' + direct.map(s => slotRow(s)).join('') + (kind ?
             '<div class="idm-combo-title"><div><h4>Kombinationen</h4><small>' + esc(config[1] + ' × ' + config[2]) + '</small></div>' +
             '<button type="button" class="btn text sm" data-combo-add="' + kind + '">' + icon('add') + 'Kombination</button></div>' +
             matchingCombos.map(([c, ss]) => comboRow(c, ss, sum)).join('') +

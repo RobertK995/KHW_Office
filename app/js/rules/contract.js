@@ -10,6 +10,11 @@ window.KHW = window.KHW || {};
   // (rules/config.js, Admin-Seite „Regelwerk“). „Main Event“ ist in der Tabelle der Sonst-Fall.
   const CF = () => K.conf.get('contract');
   const tierOf = status => CF().prices[status] ? status : 'Main Event';
+  const priceFor=(d,w,roll,c=CF())=>{
+    const p=c.prices[tierOf(w?.status)],once=d.duration==='Einmalig';
+    const tf=d.show==='TryOut'?(once?p.tryOnce:p.tryMonths):1;
+    return Math.round(((once?p.base:d.duration*c.monthFactor*p.perMonth)+roll*p.step*tf)*(K.momentum?.priceFactor(w,c)??1));
+  };
 
   /** Würfelergebnis → Gewicht in der Verhandlung. */
   const WEIGHT = { 'Voller Erfolg': 2, 'Erfolg': 1, 'absoluter Gleichstand': 0, 'Gleichstand': -1, 'Fehlschlag': -2 };
@@ -21,6 +26,12 @@ window.KHW = window.KHW || {};
       return [...(c.once ? ['Einmalig'] : []), ...Array.from({ length: Math.max(1, c.maxMonths || 12) }, (_, i) => i + 1)];
     },
     SHOWS: ['TryOut', 'Lucky7'],
+    durationsFor(w){ return K.career?.isRetired(w) ? this.DURATIONS.filter(d=>d==='Einmalig') : this.DURATIONS; },
+    // Read-only, deterministic example with current rulebook and momentum; never an actual offer.
+    previewTerms(d,w){
+      const c=CF(),p=c.prices[tierOf(w?.status)],price=priceFor(d,w,Math.round((p.lo+p.hi)/2),c);
+      return {price,altPrice:d.duration==='Einmalig'?null:Math.round(price*(1+(c.altMarkup||0)/100)),duration:d.duration};
+    },
     correctConcession(text) { return String(text ?? '').replace(/\bkiene Besonderheiten\b/g, 'keine Besonderheiten'); },
 
     /** Neuer, leerer Entwurf. */
@@ -46,23 +57,25 @@ window.KHW = window.KHW || {};
      * Gezogen wird aus den Verwendungen contract.demands und contract.concessions (Zuordnung im Admin-Modus).
      */
     requestOffer(d, w, draw, skills, week) {
+      if(K.career?.isRetired(w)&&!this.durationsFor(w).includes(d.duration))throw new Error('Legenden im Ruhestand können nur für einmalige Auftritte verpflichtet werden.');
       const c = CF(), p = c.prices[tierOf(w && w.status)];
       const once = d.duration === 'Einmalig';
-      const tf = d.show === 'TryOut' ? (once ? p.tryOnce : p.tryMonths) : 1;
       const out = Object.assign({}, d, { week, stage: 'offered', negotiating: false, picks: [], proposal: '', counterPrice: null, answer: null, neg: null, accepted: null });
+      const momentumFactor = K.momentum ? K.momentum.priceFactor(w,c) : 1;
+      out.momentumAtOffer = w?.momentum || 0; out.momentumFactor = momentumFactor;
       // Die Spielleitung würfelt verdeckt gegen jede Fertigkeit: Zufall von 0 bis 40 − Stufe/2.
       out.rolls = skills.map(s => ({ name: s.name, lvl: s.lvl, roll: K.rand(41 - (s.lvl || 0) / 2) }));
 
       if (once) {
         // Einmalige Auftritte: manchmal ist der Wrestler gerade nicht zu haben (Standard: 1 von 4 Fällen).
         if (K.random() * 100 < (c.unavailable || 0)) return Object.assign(out, { stage: 'unavailable', price: null, demands: [], alt: null });
-        out.price = Math.round(p.base + R(p.lo, p.hi) * p.step * tf);
+        out.price = priceFor(d,w,R(p.lo,p.hi),c);
         out.demands = [];
         out.alt = null;
         return out;
       }
 
-      out.price = Math.round(d.duration * c.monthFactor * p.perMonth + R(p.lo, p.hi) * p.step * tf);
+      out.price = priceFor(d,w,R(p.lo,p.hi),c);
       // Alternative: mehr Geld (Standard 25 %), dafür macht der Wrestler ein Zugeständnis. Der Preis steht vorher fest,
       // weil manche Forderungen sich darauf beziehen (z. B. Zusatzhonorar = Angebot 2 / 300).
       const altPrice = Math.round(out.price * (1 + (c.altMarkup || 0) / 100));
@@ -149,7 +162,7 @@ window.KHW = window.KHW || {};
       return {
         record: {
           person: d.person, duration: d.duration, show: d.show, price, terms, which,
-          signedAt: m.currentShow, endMonth: endAbs === null ? '' : K.monthText(endAbs, m.curYear), extended: !!running, answer: d.answer ? d.answer.text : '',
+          signedAt: m.currentShow, signedWeek: Number.isInteger(m.curWeek)?m.curWeek:undefined, promotionFrom:w?.promotion||'', promotionTo:once?(w?.promotion||''):'KHW', endMonth: endAbs === null ? '' : K.monthText(endAbs, m.curYear), extended: !!running, answer: d.answer ? d.answer.text : '',
         },
         booking: { text: `Vertrag ${d.person} (${once ? 'einmalig' : d.duration + ' Monate'}, ${d.show})`, amount: -price, show: m.currentShow },
         // Einmalig: Der Vertrag steht am Wrestler und erlischt nach seinem ersten Auftritt (Show beenden).

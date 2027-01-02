@@ -103,6 +103,7 @@ window.KHW = window.KHW || {};
     }
     a.busy = false;
     if (a.dirty) schedule(a, failed ? 5000 : 60);
+    else if(a.name==='idb'&&ready&&!testOn())K.idbCleanup?.();
   }
 
   /* ───────────── Herunterladen und Echtzeit ───────────── */
@@ -340,6 +341,48 @@ window.KHW = window.KHW || {};
     register(name, table, get, set, local) { areas[name] = { name, table, get, set, local, last: new Map(), ords: {}, timer: null, busy: false, dirty: false, loaded: false }; },
     /** Ein Bereich hat sich geändert: geänderte Zeilen kurz danach hochladen. */
     changed(name) { const a = areas[name]; if (!a || !on) return; a.dirty = true; if (ready) schedule(a, 120); },
+    /** Delete consumed one-time entries from IDB list rows only after a successful stand transaction.
+        The stand marker is authoritative even when another device edits the list or cleanup is delayed. */
+    async pruneIdb(filter) {
+      const a=areas.idb;
+      if(!ready||testOn()||status!=='verbunden'||!a||a.busy||a.dirty)return;
+      a.busy=true;let reconcile=false;
+      try{
+        const rows=flatten(a.get());
+        for(const [key,old] of rows){
+          if(!ready||testOn()||status!=='verbunden')break;
+          if(!key.startsWith('lists#')||!Array.isArray(old.v?.entries))continue;
+          if(filter(old.v).length===old.v.entries.length)continue;
+          const {data:row,error}=await client.from(a.table).select('daten,geaendert_am,geaendert_von').eq('schluessel',key).maybeSingle();
+          if(error)throw error;
+          if(!row||canon(row.daten)!==canon(old)||a.last.get(key)!==canon(old)){reconcile=true;continue;}
+          const entries=filter(row.daten.v);
+          if(entries.length===row.daten.v.entries.length)continue;
+          const next={...row.daten,v:{...row.daten.v,entries}};
+          if(!ready||testOn()||status!=='verbunden')break;
+          // Compare a short, server-observed row version instead of putting a complete list into the query URL.
+          const q=client.from(a.table).update({daten:next,geaendert_am:new Date().toISOString(),geaendert_von:TAB}).eq('schluessel',key);
+          const dated=row.geaendert_am==null?q.is('geaendert_am',null):q.eq('geaendert_am',row.geaendert_am);
+          const stamped=row.geaendert_von==null?dated.is('geaendert_von',null):dated.eq('geaendert_von',row.geaendert_von);
+          const {data:written,error:writeError}=await stamped.select('daten').maybeSingle();
+          if(writeError)throw writeError;
+          if(!written){reconcile=true;continue;}
+          const current=flatten(a.get()).get(key);
+          // Keep the user's unsaved edits; only strip already consumed entries from the current local row.
+          if(current?.v?.entries&&a.last.get(key)===canon(old)){
+            const updated=canon(current)===canon(old)?written.daten:{...current,v:{...current.v,entries:filter(current.v)}};
+            applyRow(a,a.get(),key,updated);a.last.set(key,canon(written.daten));a.local();remoteChanged();
+          }else reconcile=true;
+        }
+      }finally{
+        if(reconcile&&!a.dirty&&ready&&!testOn()){
+          try{if(adopt(a,await fetchAll(a.table,'schluessel,daten')))remoteChanged();}
+          catch(e){setStatus('fehler',e.message);}
+        }
+        a.busy=false;
+        if(a.dirty)schedule(a,120);
+      }
+    },
     /** Compare and commit only affected stand rows in one database transaction. */
     async commitVenueStand(change, guards = []) {
       const a = areas.stand;
@@ -367,7 +410,7 @@ window.KHW = window.KHW || {};
           syncAgain = error.code !== 'PGRST202';
           throw new Error(error.code === 'PGRST202' ? 'Die Hallenmiete braucht zuerst das Supabase-Update.' : 'Speicherung nicht bestätigt. Bitte nach dem Abgleich erneut prüfen.');
         }
-        if (data !== true) { syncAgain = true; throw new Error('Der Mitspieler hat den Stand geändert. Bitte nach dem Abgleich erneut versuchen.'); }
+        if (data !== true) { syncAgain = true; throw Object.assign(new Error('Der Mitspieler hat den Stand geändert. Bitte nach dem Abgleich erneut versuchen.'),{code:'KHW_STAND_CONFLICT'}); }
         const obj = a.get(), current = flatten(obj);
         rows.forEach(({k, present, v}) => {
           const old = before.has(k) ? canon(before.get(k)) : undefined;

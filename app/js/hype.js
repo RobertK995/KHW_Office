@@ -1,5 +1,5 @@
 // KHW Manager – Hype-System (Vorschau-Fakten zu einer Show).
-// Die Logik stammt unverändert aus Google Apps Script/Card.gs; hier läuft sie lokal im Browser.
+// Die ursprüngliche Card.gs-Logik nutzt jetzt den tatsächlichen KHW-Kalender und Show-Namen.
 window.KHW = window.KHW || {};
 (function (K) {
   function getShowType_(showNo) {
@@ -31,9 +31,12 @@ window.KHW = window.KHW || {};
     return cycles * gs.length + gs.filter(g => g <= rem).length;
   }
 
-  function normName_(val) {
-    return String(val || '').trim();
-  }
+  // Show-Key und echte Spielwoche statt fortlaufender Nummer des alten Tabellenrasters.
+  const formatOf = show => show.series || show.type;
+  const showName = show => K.ui?.showTitle(show) || show.name || (show.typeIndex ? `${show.seriesLabel || show.type} #${show.typeIndex}` : show.seriesLabel || show.type);
+  const showRef = (show, current) => `${showName(show)} (${K.weekText(K.weekIdx(show.date), current.date.year)})`;
+  const weeksAgo = (show, current) => K.weekIdx(current.date) - K.weekIdx(show.date);
+  const weekSpan = n => `${n} ${n === 1 ? 'Woche' : 'Wochen'}`;
 
   /**
    * Gibt alle Wrestlernamen eines Matches zurück (Gewinner, Verlierer, Weitere).
@@ -53,7 +56,7 @@ window.KHW = window.KHW || {};
     return [...names];
   }
 
-  function buildWrestlerStats_(history, currentShowNo, allPPVShows) {
+  function buildWrestlerStats_(history, currentShow, allPPVShows) {
     const map = {};
 
     history.forEach(match => {
@@ -61,10 +64,10 @@ window.KHW = window.KHW || {};
         if (!name) return;
         if (!map[name]) map[name] = {
           matches: [],
-          lastShowNoByType: { TryOut: 0, Lucky7: 0, PPV: 0 },
+          lastByType: Object.create(null),
         };
         map[name].matches.push({
-          showNo:      match.showNo,
+          show:        match.show,
           showType:    match.showType,
           matchNum:    match.matchNum,
           isWin:       match.winner === name,
@@ -72,13 +75,12 @@ window.KHW = window.KHW || {};
           isMainEvent: match.isMainEvent,
           stars:       match.stars,
         });
-        const prev = map[name].lastShowNoByType[match.showType] || 0;
-        if (match.showNo > prev) map[name].lastShowNoByType[match.showType] = match.showNo;
+        map[name].lastByType[match.showType] = match.show;
       });
     });
 
     Object.values(map).forEach(stats => {
-      stats.matches.sort((a, b) => a.showNo - b.showNo || a.matchNum - b.matchNum);
+      stats.matches.sort((a, b) => a.show.sortKey - b.show.sortKey || a.matchNum - b.matchNum);
 
       const decisive = stats.matches.filter(m => m.isWin || m.isLoss);
 
@@ -90,9 +92,10 @@ window.KHW = window.KHW || {};
 
       stats.winStreak   = winStreak;
       stats.loseStreak  = loseStreak;
-      stats.lastShowNo  = stats.matches.at(-1)?.showNo ?? 0;
-      stats.totalWins   = decisive.filter(m => m.isWin).length;
-      stats.totalLosses = decisive.filter(m => m.isLoss).length;
+      stats.lastShow    = stats.matches.at(-1)?.show;
+      stats.yearMatches = stats.matches.filter(m => m.show.date.year === currentShow.date.year);
+      stats.totalWins   = stats.yearMatches.filter(m => m.isWin).length;
+      stats.totalLosses = stats.yearMatches.filter(m => m.isLoss).length;
 
       // Alle abgeschlossenen Serien (aktuelle laufende Serie wird NICHT gespeichert)
       const allStreaks = [];
@@ -102,8 +105,8 @@ window.KHW = window.KHW || {};
         if (t === curType) {
           curLen++;
         } else {
-          if (curType !== null) allStreaks.push({ type: curType, length: curLen, startShowNo: curStart });
-          curType = t; curLen = 1; curStart = m.showNo;
+          if (curType !== null) allStreaks.push({ type: curType, length: curLen, startShow: curStart });
+          curType = t; curLen = 1; curStart = m.show;
         }
       }
       // Letztes laufendes Element wird bewusst nicht gepusht — das ist die aktuelle Serie
@@ -118,7 +121,7 @@ window.KHW = window.KHW || {};
       // Konsekutive PPV-Teilnahmen (vom Ende rückwärts)
       let consecutivePPVs = 0;
       for (let i = allPPVShows.length - 1; i >= 0; i--) {
-        if (stats.matches.some(m => m.showNo === allPPVShows[i])) consecutivePPVs++;
+        if (stats.matches.some(m => m.show.key === allPPVShows[i].key)) consecutivePPVs++;
         else break;
       }
       stats.consecutivePPVs    = consecutivePPVs;
@@ -127,7 +130,7 @@ window.KHW = window.KHW || {};
       // Konsekutive PPV Main Events
       let consecutivePPVMainEvents = 0;
       for (let i = allPPVShows.length - 1; i >= 0; i--) {
-        if (stats.matches.some(m => m.showNo === allPPVShows[i] && m.isMainEvent))
+        if (stats.matches.some(m => m.show.key === allPPVShows[i].key && m.isMainEvent))
           consecutivePPVMainEvents++;
         else break;
       }
@@ -149,7 +152,7 @@ window.KHW = window.KHW || {};
           const key = [participants[i], participants[j]].sort().join('|');
           if (!h2h[key]) h2h[key] = [];
           h2h[key].push({
-            showNo: match.showNo,
+            show: match.show,
             winner: match.winner,
             loser:  match.loser,
             stars:  match.stars,
@@ -161,14 +164,8 @@ window.KHW = window.KHW || {};
     return h2h;
   }
 
-  function computeHypeFacts_(currentMatches, history, wrestlerStats, h2hMap, currentShowNo, bestMatchOfYear) {
+  function computeHypeFacts_(currentMatches, priorShows, wrestlerStats, h2hMap, currentShow, bestMatchOfYear) {
     const facts = [];
-
-    const typeCountBefore = {
-      TryOut: countShowsOfType_(currentShowNo - 1, 'TryOut'),
-      Lucky7: countShowsOfType_(currentShowNo - 1, 'Lucky7'),
-      PPV:    countShowsOfType_(currentShowNo - 1, 'PPV'),
-    };
 
     // Roster-Rankings — einmalig berechnet, nicht pro Match
     const allEntries = Object.entries(wrestlerStats);
@@ -239,7 +236,7 @@ window.KHW = window.KHW || {};
 
             if (last.stars >= 4.5) {
               facts.push({
-                text:      `Das letzte Aufeinandertreffen zwischen ${pA} und ${pB} (Show ${last.showNo}) wurde mit ${last.stars} Sternen bewertet.`,
+                text:      `Das letzte Aufeinandertreffen zwischen ${pA} und ${pB} bei ${showRef(last.show, currentShow)} wurde mit ${last.stars} Sternen bewertet.`,
                 score:     last.stars * 3 + mainBonus,
                 wrestlers: [pA, pB],
               });
@@ -248,7 +245,7 @@ window.KHW = window.KHW || {};
             if (decisive.length >= 1 && imbalance !== 0) {
               const lastD = decisive.at(-1);
               facts.push({
-                text:      `Das letzte direkte Duell zwischen ${pA} und ${pB} (Show ${lastD.showNo}) gewann ${lastD.winner}.`,
+                text:      `Das letzte direkte Duell zwischen ${pA} und ${pB} bei ${showRef(lastD.show, currentShow)} gewann ${lastD.winner}.`,
                 score:     Math.max(1, baseScore * 0.5 + mainBonus - 2),
                 wrestlers: [pA, pB],
               });
@@ -274,12 +271,12 @@ window.KHW = window.KHW || {};
       });
 
       // ── MATCH DES BISHERIGEN JAHRES ───────────────────────────────────────────
-      if (bestMatchOfYear && bestMatchOfYear.stars >= 4.5 && bestMatchOfYear.showNo < currentShowNo) {
+      if (bestMatchOfYear && bestMatchOfYear.stars >= 4.5) {
         const bmParts = getParticipants_(bestMatchOfYear);
         const overlap = participants.filter(p => bmParts.includes(p));
         if (overlap.length >= 2) {
           facts.push({
-            text:      `Das bisher bestbewertete Match des Jahres fand ${showNoToMonthLabel_(bestMatchOfYear.showNo)} (Show ${bestMatchOfYear.showNo}) statt — ${bestMatchOfYear.stars} Sterne. Heute ein mögliches Rematch.`,
+            text:      `Das bisher bestbewertete Match des Jahres fand bei ${showRef(bestMatchOfYear.show, currentShow)} statt — ${bestMatchOfYear.stars} Sterne. Heute ein mögliches Rematch.`,
             score:     bestMatchOfYear.stars * 3.5 + mainBonus,
             wrestlers: overlap,
           });
@@ -302,9 +299,9 @@ window.KHW = window.KHW || {};
         }
 
         // Format-Debüt
-        if (stats.lastShowNoByType[showType] === 0) {
+        if (!stats.lastByType[showType]) {
           facts.push({
-            text:      `${wrestler} gibt heute sein ${showType}-Debüt — bisher nur bei anderen KHW-Formaten aktiv.`,
+            text:      `${wrestler} gibt heute sein ${currentShow.seriesLabel || showType}-Debüt — bisher nur bei anderen KHW-Formaten aktiv.`,
             score:     6 + mainBonus,
             wrestlers: [wrestler],
           });
@@ -321,9 +318,9 @@ window.KHW = window.KHW || {};
 
           // Selbstreferenz: Vergleich mit zuletzt abgeschlossener Siegesserie
           if (stats.lastPastWinStreak) {
-            const label = showNoToMonthLabel_(stats.lastPastWinStreak.startShowNo);
+            const label = showRef(stats.lastPastWinStreak.startShow, currentShow);
             facts.push({
-              text:      `${wrestler} hat aktuell ${stats.winStreak} Siege in Folge — zuletzt ${label} stand er auf einer ähnlichen Serie (${stats.lastPastWinStreak.length} in Folge).`,
+              text:      `${wrestler} hat aktuell ${stats.winStreak} Siege in Folge — zuletzt bei ${label} stand er auf einer ähnlichen Serie (${stats.lastPastWinStreak.length} in Folge).`,
               score:     stats.winStreak * 1.6 + mainBonus - 1,
               wrestlers: [wrestler],
             });
@@ -357,9 +354,9 @@ window.KHW = window.KHW || {};
 
           // Selbstreferenz
           if (stats.lastPastLossStreak) {
-            const label = showNoToMonthLabel_(stats.lastPastLossStreak.startShowNo);
+            const label = showRef(stats.lastPastLossStreak.startShow, currentShow);
             facts.push({
-              text:      `${wrestler} hat aktuell ${stats.loseStreak} Niederlagen in Folge — zuletzt ${label} stand er auf einer ähnlichen Negativserie (${stats.lastPastLossStreak.length} in Folge).`,
+              text:      `${wrestler} hat aktuell ${stats.loseStreak} Niederlagen in Folge — zuletzt bei ${label} stand er auf einer ähnlichen Negativserie (${stats.lastPastLossStreak.length} in Folge).`,
               score:     stats.loseStreak * 1.4 + mainBonus - 1,
               wrestlers: [wrestler],
             });
@@ -385,22 +382,22 @@ window.KHW = window.KHW || {};
           }
         }
 
-        // Main-Event-Präsenz (letzte 8 Shows)
-        const WINDOW        = 8;
-        const windowStart   = Math.max(1, currentShowNo - WINDOW);
-        const windowShows   = Math.min(WINDOW, currentShowNo - 1);
-        const windowMatches = stats.matches.filter(m => m.showNo >= windowStart && m.showNo < currentShowNo);
-        const meCount       = windowMatches.filter(m => m.isMainEvent).length;
+        // Vier Spielwochen (einschließlich der aktuellen, bis unmittelbar vor dieser Show).
+        // Die Score-Quote bezieht sich weiterhin auf die tatsächlich gelaufenen Shows im Fenster.
+        const WINDOW = 4;
+        const windowShows = priorShows.filter(s => weeksAgo(s, currentShow) < WINDOW).length;
+        const windowMatches = stats.matches.filter(m => weeksAgo(m.show, currentShow) < WINDOW);
+        const meCount = windowMatches.filter(m => m.isMainEvent).length;
         if (meCount >= 3 && windowShows > 0) {
           facts.push({
-            text:      `${wrestler} stand in den letzten ${windowShows} Shows ${meCount}-mal im Main Event.`,
+            text:      `${wrestler} stand in den letzten ${WINDOW} Spielwochen ${meCount}-mal im Main Event.`,
             score:     (meCount / windowShows) * 12 + mainBonus,
             wrestlers: [wrestler],
           });
         }
 
         // Erstes Main Event des Jahres
-        if (isMainEvent && stats.matches.filter(m => m.isMainEvent && m.showNo < currentShowNo).length === 0) {
+        if (isMainEvent && stats.yearMatches.every(m => !m.isMainEvent)) {
           facts.push({
             text:      `${wrestler} steht heute zum ersten Mal in diesem Jahr im Main Event.`,
             score:     5,
@@ -427,37 +424,34 @@ window.KHW = window.KHW || {};
         }
 
         // ── COMEBACK / DEBÜT ─────────────────────────────────────────────────────
-        const lastOfType   = stats.lastShowNoByType[showType] || 0;
-        const rankOfLast   = lastOfType > 0 ? countShowsOfType_(lastOfType, showType) : 0;
-        const absentOfType = typeCountBefore[showType] - rankOfLast;
-
+        const lastOfType = stats.lastByType[showType];
+        const formatWeeks = lastOfType ? weeksAgo(lastOfType, currentShow) : 0;
+        const absentWeeks = weeksAgo(stats.lastShow, currentShow);
         const formSuffix = () => {
           if (stats.winStreak  >= 2) return ` Zuletzt ${stats.winStreak} Siege in Folge.`;
           if (stats.loseStreak >= 2) return ` Zuletzt ${stats.loseStreak} Niederlagen in Folge.`;
           return '';
         };
 
-        if (absentOfType >= 6 && lastOfType > 0) {
-          // Format-spezifisches Comeback
+        // Die alte Mindestdauer (6 Weeklies/PPVs oder 10 Shows) entspricht ungefähr
+        // sechs bzw. zwölf Wochen für das Format und vier Wochen ligaweit.
+        const minFormatWeeks = currentShow.type === 'PPV' ? 12 : 6;
+        if ((currentShow.series || currentShow.type === 'PPV') && lastOfType && formatWeeks >= minFormatWeeks) {
           facts.push({
-            text:      `${wrestler} stand zuletzt ${showNoToMonthLabel_(lastOfType)} bei ${showType} im Einsatz — heute ein Comeback nach ${absentOfType} ${showType}-Shows.${formSuffix()}`,
-            score:     absentOfType * 1.4 + mainBonus,
+            text:      `${wrestler} stand zuletzt bei ${showRef(lastOfType, currentShow)} in diesem Format im Einsatz — heute ein Comeback nach ${weekSpan(formatWeeks)}.${formSuffix()}`,
+            score:     formatWeeks * (currentShow.type === 'PPV' ? 0.7 : 1.4) + mainBonus,
             wrestlers: [wrestler],
           });
-        } else {
-          // Globale Abwesenheit (ab 10 Shows)
-          const showsAbsent = currentShowNo - 1 - stats.lastShowNo;
-          if (showsAbsent >= 10) {
-            facts.push({
-              text:      `${wrestler} war zuletzt ${showNoToMonthLabel_(stats.lastShowNo)} aktiv — heute ein Comeback nach ${showsAbsent} Shows.${formSuffix()}`,
-              score:     showsAbsent * 1.2 + mainBonus,
-              wrestlers: [wrestler],
-            });
-          }
+        } else if (absentWeeks >= 4) {
+          facts.push({
+            text:      `${wrestler} war zuletzt bei ${showRef(stats.lastShow, currentShow)} aktiv — heute ein Comeback nach ${weekSpan(absentWeeks)}.${formSuffix()}`,
+            score:     absentWeeks * 3 + mainBonus,
+            wrestlers: [wrestler],
+          });
         }
 
         // Hoher Match-Schnitt
-        const rated = stats.matches.filter(m => (m.isWin || m.isLoss) && m.stars > 0);
+        const rated = stats.yearMatches.filter(m => (m.isWin || m.isLoss) && m.stars > 0);
         if (rated.length >= 3) {
           const avg = rated.reduce((s, m) => s + m.stars, 0) / rated.length;
           if (avg >= 4.0) {
@@ -499,32 +493,34 @@ window.KHW = window.KHW || {};
   /**
    * Fakten für eine beliebige Show.
    * @param {Array} shows  Alle Shows aus dem Modell (model.shows)
-   * @param {number} showNo
+   * @param {number|string} showKey  Eindeutiger Schlüssel der Show, auch außerhalb des alten Rasters.
    */
-  K.hypeFacts = function (shows, showNo) {
+  K.hypeFacts = function (shows, showKey) {
+    const cur = shows.find(s => String(s.key ?? s.no) === String(showKey));
+    if (!cur) return [];
     const toHype = show => show.matches
-      .filter(m => Number.isFinite(m.no) && m.no >= 1)   // bei PPVs zählen beide Hälften (in Card.gs nur die linke)
+      .filter(m => !m.promo && Number.isFinite(m.no) && m.no >= 1)
       .map(m => ({
-        showNo: show.no, showType: show.type, matchNum: m.no, type: m.type,
+        show, showType: formatOf(show), matchNum: m.no, type: m.type,
         winner: m.winner, loser: m.loser, additional: m.extra, stars: m.stars || 0, isMainEvent: false,
       }));
     const mark = list => {
       if (list.length) { const mx = Math.max(...list.map(m => m.matchNum)); list.forEach(m => { m.isMainEvent = m.matchNum === mx; }); }
       return list;
     };
-    const history = [];
-    shows.filter(s => s.no < showNo).forEach(s => mark(toHype(s)).forEach(m => history.push(m)));
-    const cur = shows.find(s => s.no === showNo);
-    const current = cur ? mark(toHype(cur)) : [];
-    if (!current.length || showNo < 2) return [];
+    // Keine geplanten Cards als tatsächliche Vorgeschichte; Reihenfolge am selben Tag beachten.
+    const priorShows = shows.filter(s => s.ended && s.sortKey < cur.sortKey).sort((a, b) => a.sortKey - b.sortKey);
+    const history = priorShows.flatMap(s => mark(toHype(s)));
+    const current = mark(toHype(cur));
+    if (!current.length || !history.length) return [];
 
-    const allPPVShows = [];
-    for (let n = 1; n < showNo; n++) if (getShowType_(n) === 'PPV') allPPVShows.push(n);
-    const rated = history.filter(m => m.stars > 0);
+    const allPPVShows = priorShows.filter(s => s.type === 'PPV');
+    const yearHistory = history.filter(m => m.show.date.year === cur.date.year);
+    const rated = yearHistory.filter(m => m.stars > 0);
     const best = rated.length ? rated.reduce((b, m) => m.stars > b.stars ? m : b) : null;
-    const stats = buildWrestlerStats_(history, showNo, allPPVShows);
-    const h2h = buildH2HMap_(history);
-    return selectTopFacts_(computeHypeFacts_(current, history, stats, h2h, showNo, best));
+    const stats = buildWrestlerStats_(history, cur, allPPVShows);
+    const h2h = buildH2HMap_(yearHistory);
+    return selectTopFacts_(computeHypeFacts_(current, priorShows, stats, h2h, cur, best));
   };
 
   K.showType = getShowType_;

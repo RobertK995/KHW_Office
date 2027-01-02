@@ -117,15 +117,15 @@ window.KHW = window.KHW || {};
         const avg = e.stars.length ? e.stars.reduce((t, v) => t + v, 0) / e.stars.length : 0;
         if (e.stars.length >= 2 && avg >= 3.9) { score += avg - 2; why.push(`im Schnitt ${fmt(avg, 1)} ★ in ${e.stars.length} Duellen`); }
         // 5. Revanche: kürzlich verloren
-        if (e.lastWin && weeks >= 0 && weeks <= 4) { const loser = e.lastWin === a ? b : a; score += 2; why.push(`Revanche: ${loser} verlor vor ${weeks || 'weniger als einer'} Woche${weeks === 1 ? '' : 'n'} (${ui().showTitle(e.lastShow)})`); }
-      } else if (Math.abs(rating(a) - rating(b)) < 60) {
-        // 6. Noch nie gegeneinander, aber auf Augenhöhe
-        score += 1.5; why.push(`noch nie gegeneinander, ELO fast gleich (${elo(a)} / ${elo(b)})`);
+        if (e.lastWin && weeks >= 0 && weeks <= 4) { const loser = e.lastWin === a ? b : a; score += 2; why.push(`Revanche: ${loser} verlor ${weeks === 0 ? 'in dieser Spielwoche' : `vor ${weeks} Woche${weeks === 1 ? '' : 'n'}`} (${ui().showTitle(e.lastShow)})`); }
       }
-      // 7. Aufsteiger gegen Etablierten: großer Statussprung, aber knapper ELO-Abstand
-      if (!tag && wa && wb && Math.abs(K.STATUS.indexOf(wa.status) - K.STATUS.indexOf(wb.status)) >= 2 && Math.abs(rating(a) - rating(b)) < 120) {
-        score += 1; why.push('Bewährungsprobe: Aufsteiger trifft auf Etablierten');
-      }
+      // Ein gemeinsamer Elo-Faktor, mit passender Begründung, niemals doppelt gewertet.
+      const gap=Math.abs(rating(a)-rating(b));
+      const step=!tag&&wa&&wb&&Math.abs(K.STATUS.indexOf(wa.status)-K.STATUS.indexOf(wb.status))>=2&&gap<120;
+      if(step || (!e&&gap<60)) { score+=1; why.push(step?'Bewährungsprobe: Aufsteiger trifft auf Etablierten':`noch nie gegeneinander, ELO fast gleich (${elo(a)} / ${elo(b)})`); }
+      const heat=n=>m.byName.has(n)?(m.byName.get(n).momentum||0):((K.teamMembers(m,n)||[]).map(p=>m.byName.get(p)?.momentum||0).reduce((a,b)=>a+b,0)/Math.max(1,(K.teamMembers(m,n)||[]).length));
+      const ma=heat(a),mb=heat(b), hot=Math.max(ma,mb);
+      if(hot>=20){score+=Math.min(3,hot*0.03);why.push(`${hot===ma?a:b} ist im Aufwind (Momentum ${K.momentum?.signed(Math.round(hot))||'+'+Math.round(hot)})`);}
       if (score > 0) cands.push({ names: [a, b], score, reason: why.join(' · '), storyline });
     }));
     if (cands.length) {
@@ -204,7 +204,7 @@ window.KHW = window.KHW || {};
       ? `<span class="chip outline">${s.result ? 'abgerechnet' : 'gelaufen'}</span>${admin ? `<button class="btn sm admin-btn" data-sh="edit" data-key="${esc(s.key)}" title="Admin: gelaufene Show korrigieren">${u.icon('shield_person')}Korrigieren</button>` : ''}`
       : `<button class="btn tonal sm" data-sh="edit" data-key="${esc(s.key)}">${u.icon('edit')}Show bearbeiten</button>`;
     const body = s.hasContent ? compactMatches(m, s) : `<p class="empty">${s.ended ? 'Keine Einträge.' : 'Noch nicht geplant.'}</p>`;
-    const extra = sel && s.hasContent && s.no !== null ? `<div class="grid g-2 show-extra"><div><h5>Vorschau-Fakten</h5>${u.hypeBlock(s)}</div><div><h5>Wettquoten</h5>${u.oddsBlock(s)}</div></div>` : '';
+    const extra = sel && s.hasContent ? `<div class="grid g-2 show-extra"><div><h5>Vorschau-Fakten</h5>${u.hypeBlock(s)}</div><div><h5>Wettquoten</h5>${u.oddsBlock(s)}</div></div>` : '';
     return `<section class="card show-item show-${esc(s.type)} ${sel ? 'selected' : ''} is-${s.state}" id="show-${esc(s.key)}" data-set="show" data-value="${esc(s.key)}" data-month="${K.absMonth(s.date)}"${K.seriesStyle(s)}>
       <header class="card-h"><div><h3>${esc(u.showTitle(s))} ${u.showChip(s.type === 'Event' ? '' : s.type, s.seriesLabel, K.seriesStyle(s))}</h3>
         <small>${esc(u.showSub(s))} · ${venueTxt(s)}</small></div>
