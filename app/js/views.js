@@ -199,7 +199,7 @@ window.KHW = window.KHW || {};
         return String(fieldVal(a, sk)).localeCompare(String(fieldVal(b, sk)), 'de') * dir || a.name.localeCompare(b.name, 'de');
       });
       const moved = order.join() !== K.rosterCols.all.join();
-      return `<div class="toolbar wrap">
+      const head = `<div class="toolbar wrap">
           <input class="field grow" id="rf-q" type="search" placeholder="Suchen: Name, Heimatort, Team …" value="${esc(f.q)}" data-rf="q">
           ${sel('show', 'Alle Shows', [['aktiv', 'Aktiver Kader'], ...uniq('show').map(x => [x, x]), ['ohne', 'Ohne Show']])}
           ${sel('promotion', 'Alle Promotions', uniq('promotion').map(x => [x, x]))}
@@ -213,7 +213,48 @@ window.KHW = window.KHW || {};
         <p class="hint">Spalten lassen sich am Spaltenkopf an eine andere Stelle ziehen. Ein Klick sortiert. ${icon('person_remove')} neben dem Wrestlernamen: Wrestler entlassen.${moved ? ' <a class="btn text" data-set="rcols" data-value="">Reihenfolge zurücksetzen</a>' : ''}${admin ? ` <span class="admin-note">${icon('shield_person')} Admin: alle Felder sichtbar. Ein Klick auf eine Zeile öffnet die Kartei zum Bearbeiten.</span>` : ''}</p>
         <div class="table-wrap roster-table-wrap"><table class="table hover db"><thead><tr>${cols.map(c =>
           `<th class="sort ${c[3] || ''}" data-sort="${c[0]}" data-col="${c[0]}" draggable="true">${c[1]}${sk === c[0] ? icon(dir > 0 ? 'arrow_drop_up' : 'arrow_drop_down') : ''}</th>`).join('')}</tr></thead>
-        <tbody>${rows.map(w => `<tr data-wrestler="${esc(w.name)}">${cols.map(c => `<td class="${c[3] || ''}">${c[2](w)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+        <tbody>`;
+      const body = rows.map(w => ({ name:w.name, cells:cols.map(c => `<td class="${c[3] || ''}">${c[2](w)}</td>`) }));
+      V.roster.frame = {head, body};
+      return head + body.map(r => `<tr data-wrestler="${esc(r.name)}">${r.cells.join('')}</tr>`).join('') + '</tbody></table></div>';
+    },
+    // Bei einer Spielstandsänderung möglichst nur die tatsächlich veränderten Zellen anfassen.
+    // Die Filter, Spalten- und Sortieransicht bleiben unverändert; eine andere Tabellenstruktur
+    // (z.B. Admin-Wechsel) erhält wie bisher einen vollständigen Neuaufbau.
+    patch(content, before, after) {
+      if (!before || !after || before.head !== after.head) return false;
+      const tbody = content.querySelector('.roster-table-wrap tbody');
+      if (!tbody || tbody.rows.length !== before.body.length) return false;
+      const existing = new Map(Array.from(tbody.rows, row => [row.dataset.wrestler, row]));
+      const old = new Map(before.body.map(r => [r.name, r]));
+      if(after.body.some(r=>!existing.has(r.name)||!old.has(r.name)||existing.get(r.name).cells.length!==r.cells.length)) return false;
+      // Der Parser bekommt lediglich die geänderte Zelle, nicht die komplette Tabelle.
+      const cellFrom = html => {const t=document.createElement('template');t.innerHTML='<table><tbody><tr>'+html+'</tr></tbody></table>';return t.content.querySelector('td');};
+      const editor = '[data-wage], [data-whome], [data-wmomentum], [data-wnote]';
+      for (const r of after.body) {
+        const row = existing.get(r.name), prev = old.get(r.name);
+        for (let i=0;i<r.cells.length;i++) {
+          if (prev.cells[i] === r.cells[i]) continue;
+          const cell=row.cells[i], next=cellFrom(r.cells[i]);
+          const field=cell.querySelector(editor), fresh=next.querySelector(editor);
+          // Direkte Eingaben nicht aus dem DOM reißen, insbesondere beim Wechsel ins nächste Feld.
+          if (field && fresh && cell.firstElementChild===field && next.firstElementChild===fresh &&
+              cell.children.length===1 && next.children.length===1 && field.tagName===fresh.tagName && field.type===fresh.type) {
+            const editing=document.activeElement===field && field.value!==field.defaultValue;
+            const value=editing?field.value:fresh.value;
+            field.defaultValue=fresh.defaultValue;
+            if (field.value!==value) field.value=value;
+          } else cell.replaceWith(next);
+        }
+      }
+      // Geänderte Sortierung nach einer Wertekorrektur: vorhandene Zeilen verschieben, nicht neu erzeugen.
+      let cursor=tbody.firstElementChild;
+      for (const r of after.body) {
+        const row=existing.get(r.name);
+        if (row!==cursor) tbody.insertBefore(row,cursor);
+        cursor=row.nextElementSibling;
+      }
+      return true;
     },
   };
 
@@ -672,7 +713,16 @@ window.KHW = window.KHW || {};
 
   /* ───────────── Besonderheiten in der Datenbank bearbeiten ───────────── */
   // Wird beim Tippen gespeichert (für beide Spieler), ohne die Tabelle neu aufzubauen. Das Feld wächst mit dem Text.
-  const growCell = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+  const nativeGrow = typeof CSS!=='undefined' && CSS.supports('field-sizing','content');
+  const growCell = el => { if(!nativeGrow){el.style.height='auto';el.style.height=el.scrollHeight+'px';} };
+  // Alter, Heimatort und Momentum ändern keine anderen berechneten Spielwerte.
+  // Nur eine tatsächlich betroffene Sortierung/Suche muss neu angezeigt werden.
+  function refreshInline(field,el,value) {
+    const st=K.state;
+    el.defaultValue=String(value??'');
+    el.value=String(value??'');
+    if(st?.rsort===field || (field==='hometown' && st?.rf?.q)) K.render();
+  }
   document.addEventListener('input', e => {
     const el = e.target;
     if (!el.dataset || el.dataset.wnote === undefined) return;
@@ -694,8 +744,10 @@ window.KHW = window.KHW || {};
       el.value=w.age ?? ''; K.toast('Bitte ein ganzzahliges Alter von 1 bis 120 eingeben.'); return;
     }
     if(v===w.age) return;
-    K.store.update(st=>{st.wrestlers[name]={...st.wrestlers[name],age:v,ageYear:v===null?null:K.model.curYear};});
-    K.rebuild();
+    const ageYear=v===null?null:K.model.curYear;
+    K.store.update(st=>{st.wrestlers[name]={...st.wrestlers[name],age:v,ageYear};});
+    Object.assign(w,{age:v,ageBase:v,ageYear});
+    refreshInline('age',el,v);
   });
   document.addEventListener('keydown', e => {
     const el=e.target;
@@ -716,14 +768,19 @@ window.KHW = window.KHW || {};
     const hometown=String(el.value||'').trim();
     if(hometown===(w.hometown||''))return;
     K.store.update(st=>{st.wrestlers[name]={...st.wrestlers[name],hometown,hometownSource:'',hometownInfo:''};});
-    K.rebuild();
+    Object.assign(w,{hometown,hometownSource:'',hometownInfo:''});
+    refreshInline('hometown',el,hometown);
   });
 
   document.addEventListener('change',e=>{
     const el=e.target,name=el.dataset?.wmomentum;if(name===undefined||!K.admin?.on)return;
     const w=K.model?.byName.get(name),v=Number(el.value);if(!w)return;
     if(el.value.trim()===''||!Number.isInteger(v)||v< -100||v>100){el.value=w.momentum||0;K.toast('Momentum: ganzzahlig zwischen −100 und +100.');return;}
-    if(v===w.momentum)return;K.store.update(st=>K.momentum.setValue(st,w,K.model.curWeek,v));K.rebuild();
+    if(v===w.momentum)return;
+    K.store.update(st=>K.momentum.setValue(st,w,K.model.curWeek,v));
+    w.momentumState=K.store.state.wrestlers[name].momentumState;
+    K.momentum.applyOne(w);
+    refreshInline('momentum',el,w.momentum);
   });
 
   /* ───────────── Wrestler umbenennen ─────────────

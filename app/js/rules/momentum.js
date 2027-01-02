@@ -152,18 +152,19 @@ window.KHW = window.KHW || {};
     r.week=wk;
     persist(st,w,r,config());
   }
-  function apply(m){const c=config(),market=K.store?.state.game.momentumMarket||[];m.roster.forEach(w=>{
+  function applyOne(w,c=config(),market=K.store?.state.game.momentumMarket||[]){
     const r=w.momentumState,external=r?.mode==='external'||(!r&&!internal(w));
     const v=external?marketView(r,w.name,market,K.career?.isRetired(w)):null;
     w.momentum=v?v.value:value(r,c);
     w.momentumHistory=(v?v.history:r?.history||[]).slice(-c.weeks);
     w.momentumRecent=v?v.recent:r?.recent||[];
     w.momentumTrend=w.momentumHistory.length>1?w.momentum-w.momentumHistory[0][1]:0;
-  });}
+  }
+  function apply(m){const c=config(),market=K.store?.state.game.momentumMarket||[];m.roster.forEach(w=>applyOne(w,c,market));}
   function priceFactor(w,c){const p=clamp(finite(c?.momentumPercent,50),0,100);return 1+round(finite(w?.momentum,0))*p/10000;}
   function context(m,w){if(!w?.name)return '';const v=round(finite(w.momentum,0)),r=w.momentumState,rec=(w.momentumRecent||r?.recent||[]).filter(x=>m.curWeek==null||m.curWeek-x.week<config().weeks).slice(-5).map(x=>`${K.weekText?K.weekText(x.week,m.curYear):'Woche '+x.week}: ${x.text}`).join('; ');const mood=label(v);return `${w.name}: Momentum ${signed(v)}/100 (${mood}), Entwicklung ${signed(w.momentumTrend||0)}. ${w.contracted?'KHW-Vertrag: Hype beeinflusst auch Zufriedenheit mit der Liga; Verletzung/Abwesenheit nicht als Absicht der Leitung deuten.':'Extern/ohne Vertrag: ausschließlich Faninteresse und Marktwert, keine Aussage über Loyalität zu KHW.'}${K.career?.isRetired(w)?' Karriere Status: Legende / Ruhestand; einzelne Auftritte bleiben möglich.':''}${rec?' Jüngste belegte Entwicklung: '+rec+'.':' Noch keine erfasste Entwicklung seit Einführung.'}`;}
   const promptRule='Momentum gehört ausschließlich zu den ausdrücklich genannten Wrestlern, nicht zu anderen Personen oder Organisationen. Bei einem Wrestler als Gesprächspartner hat sein eigenes Momentum Vorrang vor zufälliger Tonality bei der Haltung zur Liga; Tonality bestimmt nur die Ausdrucksweise, nicht die Zufriedenheit. Hohes internes Momentum bedeutet Wertschätzung und Zufriedenheit, niedriges kann nachvollziehbare Kritik erzeugen. Bei hohem internem Momentum keine Austrittsdrohung allein wegen frecher Tonality. Externes Momentum sagt nichts über die Bindung an KHW. Keine realen Kündigungen, Verträge, Boni oder Spielwerte erfinden; Entscheidungen und konkrete Würfelergebnisse bleiben verbindlich. Fanreaktionen sind aus der Form abgeleitete Einschätzungen, keine erfundenen Fakten. Begründe Reaktionen mit dem gegebenen Kontext, bleibe knapp.';
   const observerRule='Momentum-Angaben betreffen ausschließlich die namentlich genannten Wrestler als Gesprächsthema oder Gegenstand der Berichterstattung. Der Absender ist kein Wrestler: Keinen Momentum-Wert, Fanbeliebtheit oder Liga-Bindung auf ihn übertragen oder für ihn erfinden. Seine Haltung und Ausdrucksweise ergeben sich wie bisher aus seiner Rolle, seinem Anlass und seiner Tonality. Momentum anderer Wrestler nur als Hintergrund nutzen.';
   function preview(deltas,c=config()){let r={mode:'khw',week:deltas.length-1,anchor:0,anchorWeek:0,events:deltas.map((elo,week)=>({week,elo,adjust:0}))};return value(r,c);}
-  K.momentum={defaults,config,externalDefaults,externalConfig,clamp,round,signed,label,weight,value,settle,apply,setValue,changeMode,syncCareer,priceFactor,context,promptRule,observerRule,preview,marketView};
+  K.momentum={defaults,config,externalDefaults,externalConfig,clamp,round,signed,label,weight,value,settle,apply,applyOne,setValue,changeMode,syncCareer,priceFactor,context,promptRule,observerRule,preview,marketView};
 })(window.KHW);

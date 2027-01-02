@@ -823,6 +823,7 @@ a.chip.hurt-chip.big, a.chip.away-chip.big { display: inline-flex; margin: 0 6px
 .cell-in { width: 100%; min-height: 34px; height: 34px; resize: none; overflow: hidden; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; padding: 7px 8px; white-space: nowrap; text-overflow: ellipsis; }
 .cell-in:hover { border-color: var(--line); background: var(--surface-2); }
 .cell-in:focus { outline: none; border-color: var(--accent-2); background: var(--surface); white-space: pre-wrap; overflow: auto; }
+@supports (field-sizing: content) { .table.db textarea[data-wnote]:focus { field-sizing: content; height: auto; } }
 
 /* Tag Teams */
 .tm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; } .tm-grid .card { margin: 0; }

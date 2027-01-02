@@ -123,6 +123,7 @@
   function closeSearch() { $('#search-hits').hidden = true; }
 
   K.afterRender = K.afterRender || [];   // Nacharbeiten nach jedem Aufbau (z. B. Linien im Knotendiagramm)
+  let rosterFrame = null;
   function render() {
     if (!allowed(state.view)) state.view = HOME;
     renderNav();
@@ -139,8 +140,12 @@
       ${K.store.dirty && !cloudOn() ? `<button class="btn text reset" id="dummy-reset" title="Alle Änderungen im Klickdummy verwerfen; danach gilt wieder nur der Stand der Tabelle">${'<span class="ms sm">restart_alt</span>'}Klickdummy zurücksetzen</button>` : ''}`;
     try {
       const html = K.renderView(state.view, model, state);
-      if (!K.khwPlus?.retain(state.view, model)) $('#content').innerHTML = html;
+      const content=$('#content'), frame=state.view==='roster'?K.views.roster.frame:null;
+      const patched=frame && K.views.roster.patch(content,rosterFrame,frame);
+      if (!patched && !K.khwPlus?.retain(state.view, model)) content.innerHTML = html;
+      rosterFrame=frame;
     } catch (e) {
+      rosterFrame = null;
       $('#content').innerHTML = `<p class="empty">Diese Ansicht konnte nicht aufgebaut werden: ${K.esc(e.message)}</p>`;
       console.error(e);
     }
